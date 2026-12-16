@@ -14,6 +14,7 @@ Implements ``docs/EVALUATION_PROTOCOL.md``:
 """
 from __future__ import annotations
 
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -57,15 +58,51 @@ def compute_six_arm_gains(
     }
 
 
+def _paired_ci_95(diffs: List[float]) -> Dict[str, Any]:
+    """Compute paired mean, standard error, and 95% confidence interval (RES-215)."""
+    n = len(diffs)
+    mean = sum(diffs) / n if n else 0.0
+    if n < 2:
+        return {
+            "n": n,
+            "mean": round(mean, 4),
+            "std": 0.0,
+            "ci95_low": round(mean, 4),
+            "ci95_high": round(mean, 4),
+            "significant_positive": False,
+            "significant_non_positive": False,
+        }
+    var = sum((x - mean) ** 2 for x in diffs) / (n - 1)
+    std = math.sqrt(var)
+    se = std / math.sqrt(n)
+    # Conservative t-multiplier for small n (df=n-1), approaching 1.96 for large n
+    t_crit_table = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228}
+    t_crit = t_crit_table.get(n - 1, 2.093 if n <= 20 else 1.96)
+    margin = t_crit * se
+    lo = mean - margin
+    hi = mean + margin
+    return {
+        "n": n,
+        "mean": round(mean, 4),
+        "std": round(std, 4),
+        "ci95_low": round(lo, 4),
+        "ci95_high": round(hi, 4),
+        "significant_positive": lo > 0.0,
+        "significant_non_positive": hi <= 0.0,
+    }
+
+
 def evaluate_six_arm_study(
     task_arm_scores: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """Aggregate blind multi-model Six-Arm evaluation records (A0/A1/A2/B0/B1/B2, §7).
+    """Aggregate blind multi-model Six-Arm evaluation records with paired 95% CI, repeats & rater agreement (RES-215).
 
-    Each record contains ``task_id``, ``category``, ``split``, and numeric scores
-    ``A1``, ``A2``, ``B1``, ``B2`` (optionally ``A0``, ``B0``, ``human_minutes_A1``,
-    ``human_minutes_A2``). Computes paired net gains strictly against the raw
-    full-workspace arm (A1/B1), per-category retirement decisions, and time savings.
+    Each record contains ``task_id``, ``category``, and numeric scores ``A1``,
+    ``A2``, ``B1``, ``B2`` (optionally ``difficulty``, ``trial_id``/``seed``,
+    ``rater_id``, ``human_minutes_A1``, ``human_minutes_A2``). Multiple trials or
+    raters for the same ``task_id`` are aggregated before computing paired
+    task-level 95% confidence intervals, while inter-rater agreement and
+    repeat-trial stability are reported explicitly.
     """
     if not task_arm_scores:
         raise ValueError("task_arm_scores must be a non-empty list.")
@@ -73,34 +110,106 @@ def evaluate_six_arm_study(
     def _mean(vals: List[float]) -> float:
         return round(sum(vals) / len(vals), 4) if vals else 0.0
 
-    a1_all = [float(r["A1"]) for r in task_arm_scores]
-    a2_all = [float(r["A2"]) for r in task_arm_scores]
-    b1_all = [float(r["B1"]) for r in task_arm_scores]
-    b2_all = [float(r["B2"]) for r in task_arm_scores]
+    # Group by task_id for repeat-seed / multi-rater aggregation & agreement metrics
+    by_task: Dict[str, List[Dict[str, Any]]] = {}
+    for row in task_arm_scores:
+        tid = str(row.get("task_id") or f"row_{len(by_task)}")
+        by_task.setdefault(tid, []).append(row)
+
+    task_agg: List[Dict[str, Any]] = []
+    rater_diffs: List[float] = []
+    repeat_stds: List[float] = []
+
+    for tid, rows in by_task.items():
+        a1 = _mean([float(r["A1"]) for r in rows])
+        a2 = _mean([float(r["A2"]) for r in rows])
+        b1 = _mean([float(r["B1"]) for r in rows])
+        b2 = _mean([float(r["B2"]) for r in rows])
+        entry: Dict[str, Any] = {
+            "task_id": tid,
+            "category": str(rows[0].get("category", "uncategorized")),
+            "difficulty": str(rows[0].get("difficulty", "unspecified")),
+            "A1": a1,
+            "A2": a2,
+            "B1": b1,
+            "B2": b2,
+            "trials_count": len(rows),
+        }
+        t1_vals = [float(r["human_minutes_A1"]) for r in rows if "human_minutes_A1" in r]
+        t2_vals = [float(r["human_minutes_A2"]) for r in rows if "human_minutes_A2" in r]
+        if t1_vals and t2_vals:
+            entry["human_minutes_A1"] = _mean(t1_vals)
+            entry["human_minutes_A2"] = _mean(t2_vals)
+        task_agg.append(entry)
+
+        # Inter-rater agreement across distinct rater_ids on the same task
+        raters = {str(r.get("rater_id")) for r in rows if r.get("rater_id")}
+        if len(raters) >= 2:
+            a2_vals = [float(r["A2"]) for r in rows]
+            rater_diffs.append(max(a2_vals) - min(a2_vals))
+        elif len(rows) >= 2:
+            diffs_t = [float(r["A2"]) - float(r["A1"]) for r in rows]
+            repeat_stds.append(_paired_ci_95(diffs_t)["std"])
+
+    a1_all = [r["A1"] for r in task_agg]
+    a2_all = [r["A2"] for r in task_agg]
+    b1_all = [r["B1"] for r in task_agg]
+    b2_all = [r["B2"] for r in task_agg]
     overall = compute_six_arm_gains(_mean(a1_all), _mean(a2_all), _mean(b1_all), _mean(b2_all))
+    ci_current = _paired_ci_95([r["A2"] - r["A1"] for r in task_agg])
+    ci_next = _paired_ci_95([r["B2"] - r["B1"] for r in task_agg])
+    ci_interaction = _paired_ci_95([(r["B2"] - r["B1"]) - (r["A2"] - r["A1"]) for r in task_agg])
+
+    def _stat_verdict(ci: Dict[str, Any], raw_class: str) -> str:
+        if ci["n"] < 2:
+            return "INCONCLUSIVE_INSUFFICIENT_TASKS"
+        if ci["significant_positive"]:
+            return f"CONFIRMED_{raw_class}"
+        if ci["significant_non_positive"]:
+            return "CONFIRMED_CANDIDATE_FOR_CAPABILITY_RETIREMENT"
+        return "INCONCLUSIVE_CI_INCLUDES_ZERO"
 
     by_cat_rows: Dict[str, List[Dict[str, Any]]] = {}
-    for row in task_arm_scores:
-        by_cat_rows.setdefault(str(row.get("category", "uncategorized")), []).append(row)
+    by_diff_rows: Dict[str, List[Dict[str, Any]]] = {}
+    for row in task_agg:
+        by_cat_rows.setdefault(row["category"], []).append(row)
+        by_diff_rows.setdefault(row["difficulty"], []).append(row)
 
     by_category: Dict[str, Any] = {}
     retire_candidates: List[str] = []
     for cat, rows in sorted(by_cat_rows.items()):
         gains = compute_six_arm_gains(
-            _mean([float(r["A1"]) for r in rows]),
-            _mean([float(r["A2"]) for r in rows]),
-            _mean([float(r["B1"]) for r in rows]),
-            _mean([float(r["B2"]) for r in rows]),
+            _mean([r["A1"] for r in rows]),
+            _mean([r["A2"] for r in rows]),
+            _mean([r["B1"] for r in rows]),
+            _mean([r["B2"] for r in rows]),
         )
-        by_category[cat] = {"count": len(rows), **gains}
+        cat_ci_next = _paired_ci_95([r["B2"] - r["B1"] for r in rows])
+        by_category[cat] = {
+            "count": len(rows),
+            **gains,
+            "ci95_g_next": cat_ci_next,
+            "statistical_verdict": _stat_verdict(cat_ci_next, gains["classification"]),
+        }
         if gains["classification"] == "CANDIDATE_FOR_CAPABILITY_RETIREMENT":
             retire_candidates.append(cat)
 
-    # Human time reduction vs full-context A1 control arm
+    by_difficulty: Dict[str, Any] = {}
+    for diff, rows in sorted(by_diff_rows.items()):
+        by_difficulty[diff] = {
+            "count": len(rows),
+            **compute_six_arm_gains(
+                _mean([r["A1"] for r in rows]),
+                _mean([r["A2"] for r in rows]),
+                _mean([r["B1"] for r in rows]),
+                _mean([r["B2"] for r in rows]),
+            ),
+        }
+
     paired_time = [
-        (float(r["human_minutes_A1"]), float(r["human_minutes_A2"]))
-        for r in task_arm_scores
-        if "human_minutes_A1" in r and "human_minutes_A2" in r and float(r["human_minutes_A1"]) > 0
+        (r["human_minutes_A1"], r["human_minutes_A2"])
+        for r in task_agg
+        if "human_minutes_A1" in r and "human_minutes_A2" in r and r["human_minutes_A1"] > 0
     ]
     time_reduction_pct = (
         round((1.0 - sum(t2 for _, t2 in paired_time) / sum(t1 for t1, _ in paired_time)) * 100.0, 2)
@@ -110,7 +219,8 @@ def evaluate_six_arm_study(
 
     return {
         "schema": "resovo.six-arm-study/1",
-        "tasks_evaluated": len(task_arm_scores),
+        "tasks_evaluated": len(task_agg),
+        "raw_records_count": len(task_arm_scores),
         "means": {
             "A1_raw_current": _mean(a1_all),
             "A2_resovo_current": _mean(a2_all),
@@ -118,10 +228,19 @@ def evaluate_six_arm_study(
             "B2_resovo_next": _mean(b2_all),
         },
         "overall_gains": overall,
+        "confidence_intervals_95": {
+            "g_current": ci_current,
+            "g_next": ci_next,
+            "interaction_gain": ci_interaction,
+        },
+        "statistical_verdict": _stat_verdict(ci_next, overall["classification"]),
+        "inter_rater_mean_spread": _mean(rater_diffs) if rater_diffs else None,
+        "repeat_trial_mean_std": _mean(repeat_stds) if repeat_stds else None,
         "by_category": by_category,
+        "by_difficulty": by_difficulty,
         "retirement_candidates": retire_candidates,
         "human_time_reduction_pct_vs_A1": time_reduction_pct,
-        "boundary": "Paired gains compare Host+Resovo (A2/B2) strictly against Host+FullRawWorkspace (A1/B1).",
+        "boundary": "Paired gains compare Host+Resovo (A2/B2) strictly against Host+FullRawWorkspace (A1/B1); capability retention/retirement requires 95% CI excluding 0.",
     }
 
 

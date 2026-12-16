@@ -197,22 +197,32 @@ def _run_novelty_tasks(root: Path) -> List[Dict[str, Any]]:
         d = build_novelty_dossier(s, "p", "C1", layer_assessments={"N1_concept": {"status": "CHECKED", "evidence_ids": ["R1"]}})
         return d["layers"]["N1_concept"]["status"] == "UNCHECKED" and "N1_concept" in d["ungrounded_layers"]
 
-    # NOV-03: Citing verified PASS primary literature grounds layer cleanly
+    # NOV-03: Citing verified PASS primary literature + delta grounds layer cleanly
     def t03() -> bool:
         s, _ = _fresh_project(root, "n03")
         s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="theorem", statement="T1").to_dict())
         s.put_primitive("evidence", Evidence(id="R1", project_id="p", evidence_class="literature_primary", summary="Townsend 1979", verification_status="PASS", source_citation="Townsend (1979)").to_dict())
-        d = build_novelty_dossier(s, "p", "C1", layer_assessments={"N3_mechanism": {"status": "CHECKED", "evidence_ids": ["R1"]}})
+        d = build_novelty_dossier(
+            s, "p", "C1",
+            layer_assessments={
+                "N3_mechanism": {
+                    "status": "CHECKED",
+                    "evidence_ids": ["R1"],
+                    "closest_prior_art": ["Townsend 1979"],
+                    "claimed_delta": "Split custody creates common-mode omission.",
+                }
+            },
+        )
         return d["layers"]["N3_mechanism"]["status"] == "CHECKED" and d["layers"]["N3_mechanism"]["grounded"]
 
-    # NOV-04: Linked verified literature grounds multiple layers
+    # NOV-04 (neg): Generic linked literature MUST NOT auto-ground layers that omit per-layer evidence_ids (RES-210)
     def t04() -> bool:
         s, _ = _fresh_project(root, "n04")
         s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="theorem", statement="T1").to_dict())
         s.put_primitive("evidence", Evidence(id="R1", project_id="p", evidence_class="literature_primary", summary="Ref", verification_status="PASS").to_dict())
         s.put_primitive("link", Link(id="L1", project_id="p", source_id="C1", target_id="R1", relation="related_to").to_dict())
-        d = build_novelty_dossier(s, "p", "C1", layer_assessments={"N2_question": {"status": "CHECKED"}, "N6_boundary": {"status": "CHECKED"}})
-        return d["checked_layers_count"] == 2 and not d["ungrounded_layers"]
+        d = build_novelty_dossier(s, "p", "C1", layer_assessments={"N2_question": {"status": "CHECKED", "claimed_delta": "Delta"}})
+        return d["checked_layers_count"] == 0 and "N2_question" in d["ungrounded_layers"]
 
     # NOV-05 (neg): Adversarial SURVIVED without verified literature downgraded to UNCHECKED
     def t05() -> bool:

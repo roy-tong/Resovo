@@ -100,7 +100,7 @@ class TestV11ScientificTrust(unittest.TestCase):
 
         # Identical state at V7 => NO_VERIFIED_DELTA, E_evidence == unchanged (NOT improved!)
         prog_same = build_progress_report(self.store, "p", baseline_checkpoint="V6")
-        self.assertEqual(prog_same["comparison_mode"], "checkpoint_delta")
+        self.assertEqual(prog_same["comparison_mode"], "checkpoint_to_live_delta")
         self.assertEqual(prog_same["overall_scientific_progress"], "NO_VERIFIED_DELTA")
         self.assertEqual(prog_same["delta_q_vector"]["E_evidence"], "unchanged")
         self.assertEqual(prog_same["delta_q_vector"]["T_theory"], "unchanged")

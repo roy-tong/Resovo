@@ -571,9 +571,14 @@ class ResearchStore:
         affected = set(issue.get("affected_ids", []))
         target_anchor_ids = affected | {issue_id}
 
-        # Build undirected link map for deterministic links
+        # Build undirected link map ONLY for substantive deterministic relations (RES-202: exclude related_to & inferred_semantic!)
+        substantive_rels = {"depends_on", "computed_from", "verified_against", "supported_by", "contradicted_by"}
         linked_neighbors: Dict[str, set[str]] = {}
         for lk in links:
+            if lk.get("relation") not in substantive_rels:
+                continue
+            if lk.get("confidence", "registered_deterministic") != "registered_deterministic":
+                continue
             s, t = lk["source_id"], lk["target_id"]
             linked_neighbors.setdefault(s, set()).add(t)
             linked_neighbors.setdefault(t, set()).add(s)
@@ -609,14 +614,28 @@ class ResearchStore:
                 "Link evidence to the target claim/issue first, or record EXECUTION_COMPLETED stage."
             )
 
-        # Independence & non-vacuity check for critical issues (RES-104)
+        # Independence, verification authority & non-vacuity check for critical issues (RES-201 / RES-202)
         if severity == "critical":
             has_human_or_ext = any(
                 j.get("actor_type") in ("HUMAN_SIGNED", "EXTERNAL_REVIEWED") for j in matched_jdg
             )
-            has_non_receipt_ev = any(
-                e.get("evidence_class") != "run_receipt" for e in matched_ev
-            )
+            has_verified_non_receipt_ev = False
+            for ev in matched_ev:
+                if ev.get("evidence_class") == "run_receipt":
+                    continue
+                auth = ev.get("verification_authority", "")
+                reviewer = (ev.get("independence") or {}).get("reviewer", "none")
+                # RES-201: Self-asserted MCP/proposed evidence without verification authority cannot close critical issues
+                if auth in ("MACHINE_CHECKED", "INDEPENDENTLY_CHECKED", "HUMAN_ACCEPTED", "EXTERNAL_REVIEWED") or (
+                    auth == "" and reviewer not in ("none", "unknown", "")
+                ) or (
+                    ev.get("evidence_class") in ("analytical_proof", "human_signoff", "external_review")
+                    and auth not in ("PROPOSED",)
+                    and ev.get("verification_method", "") != "mcp_self_asserted"
+                ):
+                    has_verified_non_receipt_ev = True
+                    break
+
             has_grounded_or_independent_receipt = False
             for ev in matched_ev:
                 if ev.get("evidence_class") != "run_receipt":
@@ -624,20 +643,21 @@ class ResearchStore:
                 ind = ev.get("independence", {}) or {}
                 meta = ev.get("metadata", {}) or {}
                 has_inputs = bool(meta.get("input_digests")) or bool(meta.get("input_artifact_ids"))
+                has_missing = bool(meta.get("missing_inputs")) or bool(meta.get("missing_outputs"))
                 is_independent = (
                     ind.get("implementation") not in ("same_codebase", "unknown", "")
                     or ind.get("reviewer") not in ("machine_runner", "none", "")
                 )
-                if has_inputs or is_independent:
+                if (has_inputs or is_independent) and not has_missing:
                     has_grounded_or_independent_receipt = True
                     break
 
-            if not (has_human_or_ext or has_non_receipt_ev or has_grounded_or_independent_receipt):
+            if not (has_human_or_ext or has_verified_non_receipt_ev or has_grounded_or_independent_receipt):
                 raise ValueError(
                     f"Critical issue {issue_id} cannot be marked SCIENTIFIC_ISSUE_RESOLVED solely by "
-                    "an ungrounded same-codebase run_receipt without declared input artifacts or "
-                    "independent/human verification. Record stage='EXECUTION_COMPLETED' instead, "
-                    "or supply grounded input_files / independent evidence / HUMAN_SIGNED judgment."
+                    "self-asserted or ungrounded same-codebase evidence without verified authority, "
+                    "declared input artifacts, or independent/human verification. Record stage='EXECUTION_COMPLETED' "
+                    "instead, or supply grounded inputs / independent verification / HUMAN_SIGNED judgment."
                 )
 
         return valid_ids, matched_ev, matched_jdg
@@ -707,8 +727,10 @@ class ResearchStore:
         closed_by: str,
         actor_type: str = "MACHINE_VERIFIED",
         note: str = "",
+        satisfied_criteria: Optional[List[str]] = None,
+        criteria_evidence_map: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
-        """Resolve an Issue (SCIENTIFIC_ISSUE_RESOLVED) with strict validity, relevance & independence checks."""
+        """Resolve an Issue (SCIENTIFIC_ISSUE_RESOLVED) with strict validity, relevance, criteria & independence checks."""
         issue = self.get_primitive(project_id, "issue", issue_id)
         if issue is None:
             raise KeyError(f"Unknown issue: {issue_id}")
@@ -718,10 +740,34 @@ class ResearchStore:
             receipt_ids,
             require_scientific_resolution=True,
         )
+
+        # RES-202: Item-by-item closure_criteria verification when criteria are declared
+        declared_criteria = [c for c in issue.get("closure_criteria", []) if str(c).strip()]
+        cem = dict(criteria_evidence_map or {})
+        sat = list(satisfied_criteria or [])
+        if declared_criteria:
+            for crit, ev_id in cem.items():
+                if ev_id not in valid_receipts:
+                    raise ValueError(
+                        f"criteria_evidence_map maps '{crit}' to '{ev_id}' which is not in validated receipt_ids={valid_receipts}."
+                    )
+                if crit not in sat:
+                    sat.append(crit)
+            missing_criteria = [c for c in declared_criteria if c not in sat]
+            if missing_criteria:
+                raise ValueError(
+                    f"Cannot resolve issue {issue_id}: unmet closure_criteria={missing_criteria}. "
+                    "Account for every criterion via satisfied_criteria or criteria_evidence_map."
+                )
+
         updated = dict(issue)
         updated["closure_receipt_ids"] = list(
             dict.fromkeys(list(issue.get("closure_receipt_ids", [])) + valid_receipts)
         )
+        updated["satisfied_criteria"] = list(dict.fromkeys(list(issue.get("satisfied_criteria", [])) + sat))
+        merged_cem = dict(issue.get("criteria_evidence_map", {}))
+        merged_cem.update(cem)
+        updated["criteria_evidence_map"] = merged_cem
         updated["status"] = "RESOLVED"
         updated["resolution_stage"] = "SCIENTIFIC_ISSUE_RESOLVED"
         updated["updated_at"] = utc_now_iso()
@@ -734,6 +780,7 @@ class ResearchStore:
             {
                 "issue_id": issue_id,
                 "receipt_ids": valid_receipts,
+                "satisfied_criteria": updated["satisfied_criteria"],
                 "closed_by": closed_by,
                 "actor_type": actor_type,
                 "resolution_stage": "SCIENTIFIC_ISSUE_RESOLVED",
@@ -850,6 +897,22 @@ class ResearchStore:
             else sorted(iid for iid, iss in issues.items() if iss.get("status") in ("OPEN", "REOPENED", "RESOLVED"))
         )
 
+        receipt_payload = json.dumps(
+            {
+                "project_id": project_id,
+                "actor_name": actor_name.strip(),
+                "decision_type": decision_type,
+                "artifact_hashes": sorted(set(artifact_hashes)),
+                "target_versions": target_versions,
+                "issue_scope": resolved_issue_scope,
+                "confirmation_channel": confirmation_channel,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        approval_receipt_sha256 = hashlib.sha256(receipt_payload.encode("utf-8")).hexdigest()
+
         j = Judgment(
             id=make_id("JDG"),
             project_id=project_id,
@@ -862,6 +925,7 @@ class ResearchStore:
             target_versions=target_versions,
             artifact_hashes=list(dict.fromkeys(artifact_hashes)),
             issue_scope=resolved_issue_scope,
+            approval_receipt_sha256=approval_receipt_sha256,
             outcome="APPROVED",
             human_contribution_level=human_contribution_level,
             confirmation_channel=confirmation_channel,

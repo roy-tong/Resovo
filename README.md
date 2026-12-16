@@ -6,7 +6,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Status:** `v1.1.0` (OVO Lab Founder Self-Use Track — Scientific Trust Foundation). Core kernel, immutable Scientific Checkpoints, 3-tier issue resolution, independent human signoff binding, dependency-closure L1–L4 gates, PDF extraction, wheel-bundled host skills, 11-tool MCP server, and negative integrity bench are shipped and verified; multi-model field trials remain uncollected, and Resovo gate passes do not substitute for human peer review.
+> **Status:** `v1.1.1` (OVO Lab Founder Self-Use Track — Scientific Trust Hardening). Core kernel, strict proposal-vs-verification separation, paper-scoped closure gates, pure historical checkpoints, 3-way progress, paired 95% CI six-arm statistics, and L1 60-task kernel contract suite are shipped; L2/L3 real-task multi-model effectiveness validation is in progress, and Resovo gate passes do not substitute for human peer review.
 
 ---
 

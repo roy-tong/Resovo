@@ -106,6 +106,7 @@ class TestDiscoveryAndProgress(unittest.TestCase):
             layer_assessments={
                 "N3_mechanism": {
                     "status": "CHECKED",
+                    "evidence_ids": ["REF-1"],
                     "closest_prior_art": ["Townsend 1979"],
                     "claimed_delta": "Two-party split log custody introduces common-mode omission.",
                     "overlap_risk": "MODERATE",

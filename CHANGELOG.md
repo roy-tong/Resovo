@@ -2,6 +2,18 @@
 
 All notable changes to Resovo are documented in this file.
 
+## 1.1.1 — 2026-12-16 (Scientific Trust Hardening)
+
+### Hardened & Fixed (RES-201 – RES-215)
+- **Claim Proposal vs. Verification Authority Separation (RES-201)**: MCP `resovo_record` now blocks agents from self-assigning `Claim(status=VERIFIED|SUPPORTED)`, `Evidence(verification_status=PASS)`, or `Link(relation=verified_against, confidence=registered_deterministic)`. Added explicit `verification_authority` tracking (`PROPOSED`, `EVIDENCE_ATTACHED`, `MACHINE_CHECKED`, `INDEPENDENTLY_CHECKED`, `HUMAN_ACCEPTED`, `EXTERNAL_REVIEWED`).
+- **Issue Closure Hardening (RES-202)**: Excluded `related_to` and `inferred_semantic` links from issue relevance checks, blocked self-asserted MCP evidence from closing critical issues, and enforced item-by-item `closure_criteria` satisfaction (`satisfied_criteria` / `criteria_evidence_map`).
+- **Signoff Coverage, Whole-Manuscript Verification & Collaborative Trust Boundary (RES-203 – RES-205)**: Added deterministic `approval_receipt_sha256` on human signoffs, blocked `--confirm-human` when `RESOVO_AGENT_MODE=1`, required provenance (`source_ref` or `rationale`) on `EXTERNAL_REVIEWED`, enforced full active-claim coverage on signoff (new unsigned claims immediately block), and required whole-manuscript derivation over-claims to cover all active theorem/assumption claims (or current manuscript SHA-256).
+- **Paper-Level Claim Manifest & Strict Closure (RES-206)**: Added `manuscript_id` on `Claim`/`Evidence`; `evaluate_gate(..., manuscript_ids=[...])` now seeds strictly from target manuscripts and their bound claims/dependencies, preventing cross-paper pollution within multi-paper projects.
+- **Episode Zero-Budget Bug Fix, Atomic Lock & I/O Contract (RES-207, RES-211)**: Fixed `limit > 0` bug so `budget=0` blocks immediately instead of permitting unlimited runs; serialized budget checks/updates under `.resovo-episode.lock`; added `require_episode` / `RESOVO_REQUIRE_EPISODE=1` mode and `execution_scope` tagging; `run_receipt` now fails (`FAIL`) when declared inputs or outputs are missing.
+- **Pure Historical Diff Isolation & 3-Way Progress (RES-208, RES-209)**: Historical `baseline_checkpoint -> target_checkpoint` reports now compute 100% of metrics and bottlenecks from frozen snapshots (immune to subsequent edits). Added 3-way `progress_dimensions` separating `knowledge_progress`, `manuscript_progress`, and `release_progress`.
+- **Per-Layer Novelty Evidence & Provenance Source Binding (RES-210, RES-212)**: Removed generic linked-literature fallback in `build_novelty_dossier()`; every layer and adversarial check requires its own verified `literature_primary` `evidence_ids`. Added validated `source_evidence_ids` & `artifact_refs` binding to `record_contribution_step()`.
+- **Paired 95% CI Six-Arm Statistics & L1 Benchmark Recalibration (RES-215)**: Upgraded `evaluate_six_arm_study()` with paired 95% CIs, repeat-trial std, difficulty stratification, and inter-rater spread. Explicitly classified `RESOVO-BENCH-60` as an **L1 Kernel Contract Suite** (separate from L2 real-task agent trials and L3 scientific value evaluation).
+
 ## 1.1.0 — 2026-12-16 (Scientific Trust Foundation)
 
 ### Added & Fixed (RES-101 – RES-118)

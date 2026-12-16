@@ -280,39 +280,67 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
             )
         p = dict(args["payload"])
         if kind == "claim":
+            requested_status = str(p.get("status", "PROPOSED"))
+            # RES-201: MCP agents hold proposal authority, NOT self-verification authority!
+            if requested_status in ("VERIFIED", "SUPPORTED"):
+                raise PermissionError(
+                    f"MCP tool `resovo_record` cannot self-assign claim status='{requested_status}'. "
+                    "Record claim as PROPOSED/OBSERVED and attach verified execution receipts or human/independent verification."
+                )
             c = Claim(
                 id=p.get("id") or make_id("CLM"),
                 project_id=pid,
                 claim_type=p["claim_type"],
                 statement=p["statement"],
-                status=p.get("status", "PROPOSED"),
+                status=requested_status,
                 scope=p.get("scope", ""),
                 conditions=p.get("conditions", []),
                 limitations=p.get("limitations", []),
+                manuscript_anchor=p.get("manuscript_anchor", ""),
+                manuscript_id=p.get("manuscript_id", ""),
                 origin_actor=p.get("origin_actor", "AI_PROPOSED"),
+                verification_authority="PROPOSED",
                 lifecycle_scope=p.get("lifecycle_scope", "active"),
             )
             return store.put_primitive("claim", c.to_dict())
         if kind == "evidence":
+            requested_vs = str(p.get("verification_status", "UNCHECKED"))
+            # RES-201: MCP agents cannot self-stamp verification_status='PASS'
+            if requested_vs == "PASS":
+                raise PermissionError(
+                    "MCP tool `resovo_record` cannot self-assign evidence verification_status='PASS'. "
+                    "Use `resovo_receipt_run` for MACHINE_CHECKED execution receipts or primary/human verification entrypoints."
+                )
             e = Evidence(
                 id=p.get("id") or make_id("EVID"),
                 project_id=pid,
                 evidence_class=p["evidence_class"],
                 summary=p["summary"],
-                verification_status=p.get("verification_status", "UNCHECKED"),
+                verification_method=p.get("verification_method", "mcp_self_asserted"),
+                verification_status=requested_vs,
+                verification_authority="EVIDENCE_ATTACHED",
+                manuscript_id=p.get("manuscript_id", ""),
                 source_citation=p.get("source_citation", ""),
                 limitations=p.get("limitations", []),
                 lifecycle_scope=p.get("lifecycle_scope", "active"),
             )
             return store.put_primitive("evidence", e.to_dict())
         if kind == "link":
+            rel = p["relation"]
+            conf = p.get("confidence", "inferred_semantic")
+            # RES-201: MCP cannot forge deterministic verification edges via raw link write
+            if rel == "verified_against" and conf == "registered_deterministic":
+                raise PermissionError(
+                    "MCP tool `resovo_record` cannot forge registered_deterministic 'verified_against' links. "
+                    "Deterministic verification links are created automatically by `resovo_receipt_run` or human verification."
+                )
             lk = Link(
                 id=p.get("id") or make_id("LNK"),
                 project_id=pid,
                 source_id=p["source_id"],
                 target_id=p["target_id"],
-                relation=p["relation"],
-                confidence=p.get("confidence", "registered_deterministic"),
+                relation=rel,
+                confidence=conf,
                 note=p.get("note", ""),
             )
             return store.put_primitive("link", lk.to_dict())
@@ -346,6 +374,8 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
                 closed_by=p.get("closed_by", "agent"),
                 actor_type=p.get("actor_type", "MACHINE_VERIFIED"),
                 note=p.get("note", ""),
+                satisfied_criteria=p.get("satisfied_criteria"),
+                criteria_evidence_map=p.get("criteria_evidence_map"),
             )
         raise ValueError(f"Unsupported kind: {kind}")
 
@@ -429,6 +459,7 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
             decision_type=args["decision_type"],
             summary=args["summary"],
             rationale=args.get("rationale", ""),
+            source_ref=args.get("source_ref", ""),
             target_ids=args.get("target_ids", []),
             issue_scope=args.get("issue_scope", []),
             human_contribution_level=args.get("human_contribution_level", "N/A"),
