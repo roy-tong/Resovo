@@ -43,7 +43,7 @@ class TestArchitectureGuards(unittest.TestCase):
 
     def test_mcp_tool_count_at_most_15(self) -> None:
         self.assertLessEqual(len(MCP_TOOLS), 15)
-        self.assertEqual(len(MCP_TOOLS), 8)
+        self.assertEqual(len(MCP_TOOLS), 11)
 
     def test_zero_cross_product_imports(self) -> None:
         for path in (REPO_ROOT / "resovo").rglob("*.py"):

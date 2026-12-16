@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .capability_log import log_capability, utc_now_iso
+from .file_lock import file_lock
 from .schemas import (
     Artifact,
     Claim,
@@ -391,9 +392,10 @@ class ResearchStore:
         pdir = self.project_dir(project_id)
         if not pdir.is_dir():
             raise KeyError(f"Project not initialized: {project_id}")
-        _append_jsonl(pdir / self.PRIMITIVE_FILES[kind], record)
-        self._index_record(kind, record)
-        self._append_event(project_id, f"{kind}_recorded", {"id": record["id"]})
+        with file_lock(self.home / ".resovo.lock"):
+            _append_jsonl(pdir / self.PRIMITIVE_FILES[kind], record)
+            self._index_record(kind, record)
+            self._append_event(project_id, f"{kind}_recorded", {"id": record["id"]})
         return record
 
     def _index_record(self, kind: str, record: Dict[str, Any]) -> None:

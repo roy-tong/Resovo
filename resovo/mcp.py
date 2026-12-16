@@ -1,7 +1,7 @@
 """Resovo MCP Server (Stdio JSON-RPC 2.0, zero external dependencies).
 
 Strictly respects the OVO Family MCP tool ceiling (<= 15 tools):
-exposes exactly 8 focused domain tools so Host Agents (Codex, Claude Code,
+exposes 11 focused domain tools so Host Agents (Codex, Claude Code,
 Antigravity, etc.) drive Resovo cleanly without tool bloat.
 """
 from __future__ import annotations
@@ -13,9 +13,14 @@ from typing import Any, Dict, List, Optional
 
 from . import __version__
 from .cli import _inbox_payload, _status_payload
+from .discovery import build_novelty_dossier, register_opportunity
+from .economics import build_economics_report
 from .episodes import finish_episode, record_episode_action, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
+from .literature import extract_and_register_references
+from .portfolio import portfolio_overview
+from .progress import build_progress_report, check_alignment
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link, make_id
 from .store import ResearchStore
@@ -134,6 +139,44 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "project_id": {"type": "string"},
                 "format": {"type": "string", "enum": ["bundle", "fact-pack"]},
                 "scope": {"type": "string", "default": "submission_ready"},
+            },
+        },
+    },
+    {
+        "name": "resovo_discover",
+        "description": "Register a candidate research opportunity, build a 7-layer Novelty Dossier, or extract manuscript references.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["project_id", "op"],
+            "properties": {
+                "project_id": {"type": "string"},
+                "op": {"type": "string", "enum": ["opportunity", "novelty", "extract_references"]},
+                "statement": {"type": "string"},
+                "claim_id": {"type": "string"},
+                "dimensions": {"type": "object"},
+                "mvr_plan": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+    },
+    {
+        "name": "resovo_progress",
+        "description": "Compute 5-axis non-compensatory Scientific Progress Report and Constitution Alignment check.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["project_id"],
+            "properties": {
+                "project_id": {"type": "string"},
+                "include_alignment": {"type": "boolean", "default": True},
+            },
+        },
+    },
+    {
+        "name": "resovo_portfolio_economics",
+        "description": "Summarize cross-paper portfolio health, artifact/claim overlap, and Research Economics cost/value metrics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
             },
         },
     },
@@ -271,6 +314,37 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
         if args["format"] == "bundle":
             return export_integrity_bundle(store, args["project_id"], scope=args.get("scope", "submission_ready"))
         return export_scientific_fact_pack(store, args["project_id"])
+
+    if name == "resovo_discover":
+        pid = args["project_id"]
+        op = args["op"]
+        if op == "opportunity":
+            return register_opportunity(
+                store,
+                pid,
+                args["statement"],
+                dimensions=args.get("dimensions"),
+                mvr_plan=args.get("mvr_plan"),
+            )
+        if op == "novelty":
+            return build_novelty_dossier(store, pid, args["claim_id"])
+        if op == "extract_references":
+            return extract_and_register_references(store, pid)
+        raise ValueError(f"Unsupported discover op: {op}")
+
+    if name == "resovo_progress":
+        pid = args["project_id"]
+        res = build_progress_report(store, pid)
+        if args.get("include_alignment", True):
+            res["alignment"] = check_alignment(store, pid)
+        return res
+
+    if name == "resovo_portfolio_economics":
+        pid = args.get("project_id")
+        return {
+            "portfolio": portfolio_overview(store),
+            "economics": build_economics_report(store, pid),
+        }
 
     raise KeyError(f"Unknown MCP tool: {name}")
 

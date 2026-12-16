@@ -1,0 +1,170 @@
+"""Primary-Source Reference Extraction & Verification Ledger.
+
+Extracts structured references (numbered `[1]`, DOI, arXiv, URLs, author-year)
+from Markdown/LaTeX manuscripts and registers them into ``evidence.jsonl`` with
+``evidence_class='literature_primary'`` and ``verification_status='UNCHECKED'``
+until checked against primary sources.
+"""
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from .capability_log import log_capability, utc_now_iso
+from .schemas import Evidence, make_id
+from .store import ResearchStore
+
+DOI_RE = re.compile(r"(10\.\d{4,9}/[^\s,;)\]>\"']+)", re.I)
+ARXIV_RE = re.compile(r"arXiv:(\d{4}\.\d{4,5}(?:v\d+)?)", re.I)
+REF_HEADER_RE = re.compile(r"^#{1,3}\s+References\b", re.I | re.M)
+
+
+def parse_references_from_text(text: str) -> List[Dict[str, str]]:
+    """Parse reference entries after a `## References` heading (or DOI/arXiv lines)."""
+    m = REF_HEADER_RE.search(text)
+    section = text[m.end():] if m else ""
+    entries: List[Dict[str, str]] = []
+    if section:
+        # Split on blank lines or numbered entries [1] ...
+        blocks = [b.strip() for b in re.split(r"\n\s*\n", section) if b.strip()]
+        for blk in blocks:
+            if blk.startswith("#"):
+                break
+            single = " ".join(ln.strip() for ln in blk.splitlines())
+            if len(single) < 15:
+                continue
+            doi_m = DOI_RE.search(single)
+            ax_m = ARXIV_RE.search(single)
+            entries.append(
+                {
+                    "citation": single[:320],
+                    "doi": doi_m.group(1).rstrip(".") if doi_m else "",
+                    "arxiv": ax_m.group(1) if ax_m else "",
+                }
+            )
+    return entries
+
+
+def extract_and_register_references(
+    store: ResearchStore,
+    project_id: str,
+    manuscript_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Extract references from manuscript(s) and register new UNCHECKED primary-source entries."""
+    meta = store.get_project(project_id)
+    ws = Path(meta["workspace_root"]).resolve()
+
+    paths: List[Path] = []
+    if manuscript_path is not None:
+        paths.append(manuscript_path.resolve())
+    else:
+        for art in store.list_primitives(project_id, "artifact"):
+            if art.get("role") == "manuscript":
+                fp = ws / art["rel_path"]
+                if fp.is_file():
+                    paths.append(fp)
+
+    existing = store.list_primitives(project_id, "evidence")
+    existing_cites = {
+        e.get("source_citation", "").strip()
+        for e in existing
+        if e.get("evidence_class") == "literature_primary"
+    }
+
+    added: List[str] = []
+    skipped = 0
+    for fp in paths:
+        parsed = parse_references_from_text(fp.read_text(encoding="utf-8", errors="replace"))
+        for item in parsed:
+            cite = item["citation"].strip()
+            if cite in existing_cites:
+                skipped += 1
+                continue
+            ev = Evidence(
+                id=make_id("REF"),
+                project_id=project_id,
+                evidence_class="literature_primary",
+                summary=f"Extracted from {fp.name}; primary text not yet verified.",
+                verification_method="pending_primary_source_check",
+                verification_status="UNCHECKED",
+                verification_scope="citation_existence_and_claim_support",
+                source_citation=cite,
+                metadata={"doi": item["doi"], "arxiv": item["arxiv"], "source_file": fp.name},
+                limitations=["Extracted mechanically from manuscript; requires primary PDF/DOI verification."],
+            )
+            store.put_primitive("evidence", ev.to_dict())
+            existing_cites.add(cite)
+            added.append(ev.id)
+
+    log_capability(
+        store.home,
+        "resovo_extract_references",
+        "ok",
+        detail=f"{project_id}: added={len(added)}, skipped={skipped}",
+    )
+    return {
+        "project_id": project_id,
+        "added_count": len(added),
+        "skipped_existing": skipped,
+        "added_ids": added,
+    }
+
+
+def verify_reference_primary(
+    store: ResearchStore,
+    project_id: str,
+    evidence_id: str,
+    *,
+    status: str,
+    reviewer: str,
+    note: str = "",
+    method: str = "primary_pdf_inspection",
+) -> Dict[str, Any]:
+    """Update a registered literature_primary Evidence node after primary verification."""
+    ev = store.get_primitive(project_id, "evidence", evidence_id)
+    if ev is None:
+        raise KeyError(f"Unknown reference evidence: {evidence_id}")
+    if ev.get("evidence_class") != "literature_primary":
+        raise ValueError(f"{evidence_id} is not literature_primary")
+    if status not in ("PASS", "FAIL", "INDETERMINATE"):
+        raise ValueError("Reference verification status must be PASS, FAIL, or INDETERMINATE")
+
+    updated = dict(ev)
+    updated["verification_status"] = status
+    updated["verification_method"] = method
+    updated["independence"] = dict(updated.get("independence", {}))
+    updated["independence"]["reviewer"] = reviewer
+    if note:
+        updated["summary"] = note
+    updated["recorded_at"] = utc_now_iso()
+    return store.put_primitive("evidence", updated)
+
+
+def lookup_doi_crossref(doi: str, timeout_sec: int = 8) -> Dict[str, Any]:
+    """Optional stdlib-only Crossref metadata lookup (never fails offline callers silently)."""
+    clean = doi.strip()
+    url = f"https://api.crossref.org/works/{clean}"
+    req = urllib.request.Request(url, headers={"User-Agent": "resovo/1.0 (OVO Lab)"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        msg = payload.get("message", {})
+        titles = msg.get("title") or []
+        return {
+            "found": True,
+            "doi": clean,
+            "title": titles[0] if titles else "",
+            "type": msg.get("type", ""),
+            "status": "PASS",
+        }
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        return {
+            "found": False,
+            "doi": clean,
+            "status": "INDETERMINATE",
+            "error": str(exc),
+        }
