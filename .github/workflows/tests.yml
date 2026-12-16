@@ -15,6 +15,8 @@ jobs:
             os: ubuntu-22.04
           - python-version: "3.12"
             os: ubuntu-latest
+          - python-version: "3.12"
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -22,11 +24,13 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Compile all modules
-        run: python -m py_compile resovo/*.py
-      - name: Unit and architecture guard tests
+        run: python -m compileall -q resovo
+      - name: Unit, negative integrity, and architecture guard tests
         run: python -m unittest discover -s tests -v
-      - name: Built-in regression bench
+      - name: Built-in regression and integrity bench
         run: python -m resovo.cli bench
+      - name: Bundled skill verification
+        run: python -m resovo.cli skill verify
       - name: MCP tools/list smoke
         run: printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -m resovo.mcp
 
@@ -41,11 +45,17 @@ jobs:
         run: python -m compileall -q resovo
       - name: Cross-platform lock and full unit suite
         run: python -m unittest discover -s tests -v
-      - name: CLI starts cleanly
-        run: python -m resovo.cli --version
+      - name: CLI and skill verify
+        run: |
+          python -m resovo.cli --version
+          python -m resovo.cli skill verify
 
   clean-install:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -58,9 +68,12 @@ jobs:
           python -m venv /tmp/venv
           /tmp/venv/bin/python -m pip install --disable-pip-version-check /tmp/wheels/resovo-*.whl
           /tmp/venv/bin/python -m pip check
-      - name: Verify console scripts outside checkout
+      - name: Verify console scripts and bundled skills outside checkout
         working-directory: /tmp
         run: |
           /tmp/venv/bin/resovo --version
           /tmp/venv/bin/resovo bench
+          /tmp/venv/bin/resovo skill verify
+          /tmp/venv/bin/resovo skill install --target /tmp/test-host-skills --overwrite
+          test -f /tmp/test-host-skills/resovo/SKILL.md
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | /tmp/venv/bin/resovo-mcp >/dev/null

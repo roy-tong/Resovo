@@ -107,6 +107,57 @@ def record_episode_action(
     return store.put_primitive("episode", updated)
 
 
+def enforce_episode_guard(
+    store: ResearchStore,
+    project_id: str,
+    episode_id: Optional[str],
+    *,
+    action: str,
+    required_permission: Optional[str] = None,
+    budget_key: Optional[str] = None,
+    artifact_ids: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Enforce Episode permissions and budget across execution entry points (RES-110).
+
+    When ``episode_id`` is provided, verifies the Episode is ACTIVE/PAUSED,
+    checks ``required_permission``, and atomically records & deducts ``budget_key``.
+    Returns the updated episode dict, or ``None`` if no ``episode_id`` was supplied.
+    """
+    if not episode_id:
+        return None
+    ep = store.get_primitive(project_id, "episode", episode_id)
+    if ep is None:
+        raise KeyError(f"Unknown episode: {episode_id}")
+    if ep.get("status") not in ("ACTIVE", "PAUSED"):
+        raise PermissionError(
+            f"Episode {episode_id} is '{ep.get('status')}' (stop_reason='{ep.get('stop_reason', '')}') "
+            "and cannot execute new actions."
+        )
+    if required_permission:
+        perms = ep.get("permissions", {}) or {}
+        if not perms.get(required_permission, False):
+            store._append_event(
+                project_id,
+                "episode_permission_denied",
+                {
+                    "episode_id": episode_id,
+                    "action": action,
+                    "required_permission": required_permission,
+                },
+            )
+            raise PermissionError(
+                f"Episode {episode_id} lacks required permission '{required_permission}' for action '{action}'."
+            )
+    return record_episode_action(
+        store,
+        project_id,
+        episode_id,
+        action,
+        budget_key=budget_key,
+        artifact_ids=artifact_ids,
+    )
+
+
 def finish_episode(
     store: ResearchStore,
     project_id: str,

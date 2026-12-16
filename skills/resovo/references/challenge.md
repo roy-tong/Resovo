@@ -1,17 +1,27 @@
-# Resovo Intent: Challenge (Adversarial Review, Counterexamples & Progress)
+# Resovo Skill Protocol: Challenge (Adversarial Review & Novelty Adversary)
 
-**Goal:** Break the AI-reviewing-AI common-mode failure loop by pairing adversarial critique with executable verification, primary-source checks, and structured issue closure.
+Load this protocol when the user asks to stress-test a theorem, challenge originality, run a strict version comparison, or simulate harsh peer review.
 
-## Execution Loop
+## Part 1 — Novelty Adversary (Attempt to DISPROVE Originality)
 
-1. **Sync & compare versions**: Run `resovo sync` and (if comparing revisions) `resovo diff --project <id> <old_file> <new_file>`.
-2. **Separate prose edits from scientific deltas**:
-   - Check whether core claims, assumptions, theorems, or evidence actually improved.
-   - Explicitly flag when a new revision changed text without adding evidence or closing open critical issues.
-3. **Actively try to break the work**:
-   - For analytical/math models: write and run a boundary/counterexample search script via `resovo receipt run`.
-   - For empirical/engineering claims: verify real vs. synthetic/simulated boundaries; check whether claims over-generalize beyond the fixture.
-   - For citations: verify exact existence, authors, venue, and whether the cited paper actually supports the claim.
-4. **Register structured Issues**: Record each substantive defect via `resovo record issue` with concrete `closure_criteria` and `affected_ids`.
-5. **Enforce strict closure**: Never mark a `critical` or `major` issue `RESOLVED` based on prose assertions alone — require a linked `RunReceipt` or `Judgment` ID (`resovo record issue-close --receipt <ID>`).
-6. **Invoke Author Defense** (`references/author-defense.md`) whenever core theoretical originality or human ownership is unverified.
+Your job is **not** to flatter the paper with novelty bullet points; your job is to **try to prove the claim is NOT novel**. Only contributions surviving explicit adversarial attack and grounded in verified (`PASS`) primary literature may stand.
+
+Run all **6 Adversarial Novelty Attacks** and record results via `resovo_discover(op="novelty", layer_assessments=..., adversarial_attacks=...)`:
+
+| Attack Key | Target AI "Novelty" Claim | How to Attack |
+|---|---|---|
+| `concept_renaming` | New concept/term | Search different terminology for the exact same construct across disciplines. |
+| `direct_deduction` | New theorem/theory | Attempt to derive it directly as a corollary of an established model. |
+| `variable_substitution` | New mathematical model | Check whether it reduces to a change of variables or special case of prior art. |
+| `cross_discipline_isomorphism` | New causal mechanism | Search economics, CS, OR, and statistics for isomorphic mechanisms under other names. |
+| `existing_empirical_result` | New empirical finding | Check primary papers for equivalent findings on similar settings. |
+| `no_new_testable_prediction` | Theory extension | Check whether added assumptions generate any new falsifiable prediction. |
+
+**Hard Kernel Rule**: Any novelty layer (`N1`–`N7`) or adversarial `SURVIVED` claim without verified (`PASS`) `literature_primary` evidence is automatically downgraded to `UNCHECKED`.
+
+## Part 2 — Strict Version Diff & Issue Enforcement
+
+1. Run `resovo sync` and compare against the baseline Scientific Checkpoint (`resovo progress --from-checkpoint <label>`).
+2. Flag prose-only edits explicitly (`TEXT_CHANGED_NO_NEW_VERIFICATION`) and check `trajectory.plateau_detected` for diminishing returns (`STOP_PROSE_POLISHING` / `PIVOT_NARROW_OR_STOP`).
+3. Log every discovered flaw as a typed `Issue` (`counterexample`, `novelty_challenge`, `review_defect`, `disclosure_mismatch`) linked to `affected_ids`.
+4. Never close a critical/major issue with an unlinked or vacuous receipt (`EXECUTION_COMPLETED` ≠ `SCIENTIFIC_ISSUE_RESOLVED`).

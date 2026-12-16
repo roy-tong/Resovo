@@ -1,0 +1,3 @@
+include LICENSE README.md README.zh-CN.md CHANGELOG.md llms.txt AGENTS.md
+recursive-include skills *.md
+recursive-include docs *.md

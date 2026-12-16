@@ -1,13 +1,16 @@
-"""Resovo CLI — Thin atomic toolset primarily designed for Host Agents and researchers.
+"""Resovo CLI — Thin atomic toolset for researchers and Host Agents.
 
-Six core command families (V3.0 §18) plus episode & inbox helpers:
+Core command families:
 - ``resovo init`` / ``resovo import``
 - ``resovo status`` / ``resovo inbox`` / ``resovo rebuild``
-- ``resovo record`` (claim / evidence / link / issue / judgment / constitution-amend)
+- ``resovo record`` (artifact / claim / evidence / link / issue / issue-stage / issue-close / judgment / constitution-amend)
+- ``resovo signoff`` / ``resovo approve`` (independent human confirmation entry; RES-105/106)
+- ``resovo checkpoint`` (create / list; RES-101)
 - ``resovo receipt run``
 - ``resovo sync`` / ``resovo diff``
 - ``resovo gate`` / ``resovo export`` (bundle / fact-pack)
 - ``resovo episode`` (start / action / finish)
+- ``resovo skill`` (path / verify / install; RES-115)
 """
 from __future__ import annotations
 
@@ -19,7 +22,9 @@ from typing import Any, Dict, List, Optional
 
 from . import __version__
 from .bench import run_builtin_regression_bench
-from .discovery import build_novelty_dossier, record_go_no_go, register_opportunity
+from .benchmark_suite import run_full_60_task_benchmark
+from .checkpoints import create_checkpoint, list_checkpoints
+from .discovery import build_novelty_dossier, record_go_no_go, record_mvr_result, register_opportunity
 from .economics import build_economics_report
 from .episodes import finish_episode, record_episode_action, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
@@ -28,8 +33,10 @@ from .importer import import_workspace
 from .literature import extract_and_register_references, verify_reference_primary
 from .portfolio import portfolio_overview
 from .progress import build_progress_report, check_alignment
+from .provenance import build_contribution_provenance_report, record_contribution_step
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link, make_id
+from .skill_assets import install_skill, locate_skill_root, verify_skill_bundle
 from .store import ResearchStore
 from .sync import diff_files_and_state, register_artifact, sync_workspace
 
@@ -57,13 +64,20 @@ def _status_payload(store: ResearchStore, project_id: Optional[str]) -> Dict[str
     issues = store.list_primitives(project_id, "issue")
     judgments = store.list_primitives(project_id, "judgment")
     episodes = store.list_primitives(project_id, "episode")
+    checkpoints = list_checkpoints(store, project_id)
 
     claim_counts: Dict[str, int] = {}
     for c in claims:
         claim_counts[c["status"]] = claim_counts.get(c["status"], 0) + 1
 
     open_issues = [i for i in issues if i.get("status") in ("OPEN", "REOPENED")]
-    human_judgments = [j for j in judgments if j.get("actor_type") == "HUMAN_SIGNED"]
+    human_judgments = [
+        j
+        for j in judgments
+        if j.get("actor_type") == "HUMAN_SIGNED"
+        and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
+    ]
+    pending_proposals = [j for j in judgments if j.get("outcome") == "PENDING_HUMAN_APPROVAL"]
     active_episodes = [e for e in episodes if e.get("status") in ("ACTIVE", "PAUSED")]
 
     return {
@@ -80,12 +94,20 @@ def _status_payload(store: ResearchStore, project_id: Optional[str]) -> Dict[str
             "issues_open": len(open_issues),
             "issues_total": len(issues),
             "judgments_human": len(human_judgments),
+            "judgments_pending_approval": len(pending_proposals),
             "judgments_total": len(judgments),
             "episodes_active": len(active_episodes),
+            "checkpoints": len(checkpoints),
         },
         "claim_statuses": claim_counts,
         "open_issues": [
-            {"id": i["id"], "severity": i["severity"], "type": i["issue_type"], "title": i["title"]}
+            {
+                "id": i["id"],
+                "severity": i["severity"],
+                "type": i["issue_type"],
+                "stage": i.get("resolution_stage", "NONE"),
+                "title": i["title"],
+            }
             for i in open_issues
         ],
         "active_episodes": [
@@ -101,6 +123,7 @@ def _inbox_payload(store: ResearchStore, project_id: str) -> Dict[str, Any]:
     gate = evaluate_gate(store, project_id, scope="submission_ready")
     issues = store.list_primitives(project_id, "issue")
     claims = store.list_primitives(project_id, "claim")
+    judgments = store.list_primitives(project_id, "judgment")
 
     items: List[Dict[str, Any]] = []
     if const.get("approved_by") == "HUMAN_PENDING":
@@ -111,6 +134,17 @@ def _inbox_payload(store: ResearchStore, project_id: str) -> Dict[str, Any]:
                 "prompt": "Review and approve draft Research Constitution (motivation, objectives, non_goals).",
             }
         )
+    for j in judgments:
+        if j.get("outcome") == "PENDING_HUMAN_APPROVAL":
+            items.append(
+                {
+                    "kind": "pending_human_approval",
+                    "priority": "P0",
+                    "id": j["id"],
+                    "decision_type": j["decision_type"],
+                    "prompt": f"Approve or reject proposal {j['id']} ({j['decision_type']}): {j['summary']}",
+                }
+            )
     for iss in issues:
         if iss.get("status") in ("OPEN", "REOPENED") and iss.get("severity") in ("critical", "major"):
             items.append(
@@ -118,11 +152,12 @@ def _inbox_payload(store: ResearchStore, project_id: str) -> Dict[str, Any]:
                     "kind": "scientific_issue",
                     "priority": "P0" if iss["severity"] == "critical" else "P1",
                     "id": iss["id"],
+                    "resolution_stage": iss.get("resolution_stage", "NONE"),
                     "prompt": f"[{iss['issue_type']}] {iss['title']}",
                 }
             )
     for c in claims:
-        if c.get("status") in ("EXPIRED", "CONTESTED"):
+        if c.get("lifecycle_scope", "active") == "active" and c.get("status") in ("EXPIRED", "CONTESTED"):
             items.append(
                 {
                     "kind": "claim_attention",
@@ -139,6 +174,20 @@ def _inbox_payload(store: ResearchStore, project_id: str) -> Dict[str, Any]:
         "pending_human_items": len(items),
         "items": items,
     }
+
+
+def _confirm_human_entry(confirm_flag: bool, prompt_text: str) -> str:
+    """Verify independent human confirmation via interactive TTY or explicit flag (RES-105)."""
+    if confirm_flag:
+        return "cli_confirmed"
+    if sys.stdin is not None and sys.stdin.isatty():
+        answer = input(f"{prompt_text}\nType 'SIGN' to confirm human accountability: ").strip()
+        if answer != "SIGN":
+            raise PermissionError("Human signoff aborted: confirmation string 'SIGN' not entered.")
+        return "cli_interactive"
+    raise PermissionError(
+        "Independent human confirmation required: run interactively in a terminal or pass --confirm-human."
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -185,6 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     r_art.add_argument("--project", required=True)
     r_art.add_argument("--path", required=True)
     r_art.add_argument("--role", default="manuscript")
+    r_art.add_argument("--lifecycle-scope", default="active")
     r_art.add_argument("--seal", action="store_true")
 
     r_clm = rec_sub.add_parser("claim")
@@ -196,6 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
     r_clm.add_argument("--scope", default="")
     r_clm.add_argument("--anchor", default="")
     r_clm.add_argument("--actor", default="AI_PROPOSED")
+    r_clm.add_argument("--lifecycle-scope", default="active")
     r_clm.add_argument("--limitation", action="append", default=[])
     r_clm.add_argument("--condition", action="append", default=[])
 
@@ -206,6 +257,7 @@ def build_parser() -> argparse.ArgumentParser:
     r_ev.add_argument("--summary", required=True)
     r_ev.add_argument("--status", default="UNCHECKED")
     r_ev.add_argument("--citation", default="")
+    r_ev.add_argument("--lifecycle-scope", default="active")
     r_ev.add_argument("--limitation", action="append", default=[])
 
     r_lnk = rec_sub.add_parser("link")
@@ -224,6 +276,15 @@ def build_parser() -> argparse.ArgumentParser:
     r_iss.add_argument("--description", default="")
     r_iss.add_argument("--affected", action="append", default=[])
     r_iss.add_argument("--criteria", action="append", default=[])
+
+    r_stg = rec_sub.add_parser("issue-stage")
+    r_stg.add_argument("--project", required=True)
+    r_stg.add_argument("--issue-id", required=True)
+    r_stg.add_argument("--stage", required=True)
+    r_stg.add_argument("--receipt", action="append", default=[])
+    r_stg.add_argument("--by", required=True)
+    r_stg.add_argument("--actor-type", default="MACHINE_VERIFIED")
+    r_stg.add_argument("--note", default="")
 
     r_cls = rec_sub.add_parser("issue-close")
     r_cls.add_argument("--project", required=True)
@@ -251,6 +312,36 @@ def build_parser() -> argparse.ArgumentParser:
     r_con.add_argument("--objective", action="append", default=None)
     r_con.add_argument("--non-goal", action="append", default=None)
 
+    # Independent human signoff & proposal approval (RES-105 / RES-106)
+    p_sign = sub.add_parser("signoff", help="Independent human signoff bound to current manuscript SHA-256 & claim versions.")
+    p_sign.add_argument("--project", required=True)
+    p_sign.add_argument("--by", required=True)
+    p_sign.add_argument("--summary", required=True)
+    p_sign.add_argument("--decision-type", default="signoff")
+    p_sign.add_argument("--rationale", default="")
+    p_sign.add_argument("--manuscript", action="append", default=None)
+    p_sign.add_argument("--claim", action="append", default=None)
+    p_sign.add_argument("--level", default="H4")
+    p_sign.add_argument("--confirm-human", action="store_true", help="Explicitly confirm human invocation in non-TTY scripts.")
+
+    p_app = sub.add_parser("approve", help="Approve a PENDING_HUMAN_APPROVAL proposal as a version-bound HUMAN_SIGNED judgment.")
+    p_app.add_argument("--project", required=True)
+    p_app.add_argument("--proposal-id", required=True)
+    p_app.add_argument("--by", required=True)
+    p_app.add_argument("--rationale", default="")
+    p_app.add_argument("--level", default="H3")
+    p_app.add_argument("--confirm-human", action="store_true")
+
+    # Scientific Checkpoints (RES-101)
+    p_cp = sub.add_parser("checkpoint", help="Create or list immutable Scientific Checkpoints.")
+    cp_sub = p_cp.add_subparsers(dest="cp_cmd", required=True)
+    cp_c = cp_sub.add_parser("create")
+    cp_c.add_argument("--project", required=True)
+    cp_c.add_argument("--label", default="")
+    cp_c.add_argument("--note", default="")
+    cp_l = cp_sub.add_parser("list")
+    cp_l.add_argument("--project", required=True)
+
     # receipt
     p_rcp = sub.add_parser("receipt", help="Execute a command and record L2 execution receipt.")
     rcp_sub = p_rcp.add_subparsers(dest="receipt_cmd", required=True)
@@ -258,25 +349,34 @@ def build_parser() -> argparse.ArgumentParser:
     rcp_run.add_argument("--project", required=True)
     rcp_run.add_argument("--cwd", default=None)
     rcp_run.add_argument("--timeout", type=int, default=300)
+    rcp_run.add_argument("--input", action="append", default=[], dest="inputs")
+    rcp_run.add_argument("--output", action="append", default=[], dest="outputs")
     rcp_run.add_argument("--claim", action="append", default=[])
+    rcp_run.add_argument("--issue", action="append", default=[])
+    rcp_run.add_argument("--episode", default="")
+    rcp_run.add_argument("--lifecycle-scope", default="active")
     rcp_run.add_argument("--summary", default="")
     rcp_run.add_argument("cmd", nargs=argparse.REMAINDER, help="Command after --")
 
     # sync & diff
-    p_sync = sub.add_parser("sync", help="Passively detect disk edits and propagate invalidation.")
+    p_sync = sub.add_parser("sync", help="Passively detect disk edits/deletions, propagate invalidation, and surface new assets.")
     p_sync.add_argument("--project", required=True)
     p_sync.add_argument("--seal", action="store_true")
+    p_sync.add_argument("--discover-register", action="store_true", help="Automatically register newly discovered untracked workspace assets.")
 
-    p_diff = sub.add_parser("diff", help="Compare two files with project claim/issue state.")
+    p_diff = sub.add_parser("diff", help="Compare two files with checkpoint-backed scientific delta.")
     p_diff.add_argument("--project", required=True)
     p_diff.add_argument("file_a")
     p_diff.add_argument("file_b")
+    p_diff.add_argument("--from-checkpoint", default=None)
+    p_diff.add_argument("--to-checkpoint", default=None)
 
     # gate & export
-    p_gate = sub.add_parser("gate", help="Evaluate L1–L4 graded release gate.")
+    p_gate = sub.add_parser("gate", help="Evaluate L1–L4 graded release gate over active paper closure.")
     p_gate.add_argument("--project", required=True)
     p_gate.add_argument("--scope", default="submission_ready")
     p_gate.add_argument("--target", default="")
+    p_gate.add_argument("--manuscript", action="append", default=None)
 
     p_exp = sub.add_parser("export", help="Export Integrity Bundle or Scientific Fact Pack.")
     p_exp.add_argument("--project", required=True)
@@ -303,7 +403,7 @@ def build_parser() -> argparse.ArgumentParser:
     ep_fin.add_argument("--status", default="COMPLETED")
     ep_fin.add_argument("--reason", default="sufficient_evidence")
 
-    # discover (V0.2)
+    # discover
     p_disc = sub.add_parser("discover", help="Register research opportunity, novelty dossier, or Go/No-Go decision.")
     disc_sub = p_disc.add_subparsers(dest="disc_cmd", required=True)
     d_opp = disc_sub.add_parser("opportunity")
@@ -320,15 +420,39 @@ def build_parser() -> argparse.ArgumentParser:
     d_go.add_argument("--decision", required=True)
     d_go.add_argument("--by", required=True)
     d_go.add_argument("--rationale", required=True)
+    d_mvr = disc_sub.add_parser("mvr")
+    d_mvr.add_argument("--project", required=True)
+    d_mvr.add_argument("--opportunity-id", required=True)
+    d_mvr.add_argument("--evidence-id", required=True)
+    d_mvr.add_argument("--supports", action="store_true", help="MVR evidence supports opportunity (default: contradicts).")
+    d_mvr.add_argument("--note", default="")
 
-    # progress & alignment (V0.2)
-    p_prog = sub.add_parser("progress", help="Compute 5-axis non-compensatory Scientific Progress Report.")
+    # provenance (V1.2 Human Contribution Provenance Ledger)
+    p_prov = sub.add_parser("provenance", help="Record or inspect 3-axis Human Contribution Provenance Ledger.")
+    prov_sub = p_prov.add_subparsers(dest="prov_cmd", required=True)
+    pr_rec = prov_sub.add_parser("record")
+    pr_rec.add_argument("--project", required=True)
+    pr_rec.add_argument("--actor-type", default="HUMAN_SIGNED")
+    pr_rec.add_argument("--by", required=True)
+    pr_rec.add_argument("--kind", required=True)
+    pr_rec.add_argument("--summary", required=True)
+    pr_rec.add_argument("--target", action="append", default=[])
+    pr_rec.add_argument("--rationale", default="")
+    pr_rec.add_argument("--level", default="N/A")
+    pr_rec.add_argument("--confirm-human", action="store_true")
+    pr_rep = prov_sub.add_parser("report")
+    pr_rep.add_argument("--project", required=True)
+
+    # progress & alignment
+    p_prog = sub.add_parser("progress", help="Compute checkpoint-based 5-axis non-compensatory Scientific Progress Report.")
     p_prog.add_argument("--project", required=True)
+    p_prog.add_argument("--from-checkpoint", default=None)
+    p_prog.add_argument("--to-checkpoint", default=None)
 
     p_align = sub.add_parser("align", help="Check Research Alignment against frozen Constitution.")
     p_align.add_argument("--project", required=True)
 
-    # references (V0.2)
+    # references
     p_ref = sub.add_parser("references", help="Extract or verify primary-source references.")
     ref_sub = p_ref.add_subparsers(dest="ref_cmd", required=True)
     ref_ext = ref_sub.add_parser("extract")
@@ -341,14 +465,24 @@ def build_parser() -> argparse.ArgumentParser:
     ref_ver.add_argument("--reviewer", required=True)
     ref_ver.add_argument("--note", default="")
 
-    # portfolio & economics (V0.3)
+    # portfolio & economics
     sub.add_parser("portfolio", help="Portfolio overview and cross-paper overlap check.")
 
     p_econ = sub.add_parser("economics", help="Research Economics cost & value ledger report.")
     p_econ.add_argument("--project", default=None)
 
-    # bench (V1.0)
-    sub.add_parser("bench", help="Run built-in deterministic Resovo regression suite.")
+    # skill bundle management (RES-115)
+    p_skill = sub.add_parser("skill", help="Locate, verify, or install bundled Host-Agent research skills.")
+    sk_sub = p_skill.add_subparsers(dest="skill_cmd", required=True)
+    sk_sub.add_parser("path")
+    sk_sub.add_parser("verify")
+    sk_inst = sk_sub.add_parser("install")
+    sk_inst.add_argument("--target", required=True, help="Target Host-Agent skills directory.")
+    sk_inst.add_argument("--overwrite", action="store_true")
+
+    # bench
+    p_bench = sub.add_parser("bench", help="Run built-in deterministic Resovo regression or 60-task benchmark suite.")
+    p_bench.add_argument("--suite", choices=("smoke", "full"), default="smoke")
 
     return parser
 
@@ -399,7 +533,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         if args.command == "record":
             if args.kind == "artifact":
-                _print(register_artifact(store, args.project, Path(args.path), role=args.role, seal=args.seal))
+                _print(
+                    register_artifact(
+                        store,
+                        args.project,
+                        Path(args.path),
+                        role=args.role,
+                        seal=args.seal,
+                        lifecycle_scope=args.lifecycle_scope,
+                    )
+                )
             elif args.kind == "claim":
                 c = Claim(
                     id=args.id or make_id("CLM"),
@@ -410,6 +553,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     scope=args.scope,
                     manuscript_anchor=args.anchor,
                     origin_actor=args.actor,
+                    lifecycle_scope=args.lifecycle_scope,
                     limitations=args.limitation,
                     conditions=args.condition,
                 )
@@ -422,6 +566,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     summary=args.summary,
                     verification_status=args.status,
                     source_citation=args.citation,
+                    lifecycle_scope=args.lifecycle_scope,
                     limitations=args.limitation,
                 )
                 _print(store.put_primitive("evidence", e.to_dict()))
@@ -448,6 +593,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                     closure_criteria=args.criteria,
                 )
                 _print(store.put_primitive("issue", iss.to_dict()))
+            elif args.kind == "issue-stage":
+                _print(
+                    store.advance_issue_stage(
+                        args.project,
+                        args.issue_id,
+                        stage=args.stage,
+                        receipt_ids=args.receipt,
+                        actor=args.by,
+                        actor_type=args.actor_type,
+                        note=args.note,
+                    )
+                )
             elif args.kind == "issue-close":
                 _print(
                     store.close_issue(
@@ -470,6 +627,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     rationale=args.rationale,
                     target_ids=args.target,
                     human_contribution_level=args.level,
+                    confirmation_channel="cli_confirmed",
                 )
                 _print(store.put_primitive("judgment", j.to_dict()))
             elif args.kind == "constitution-amend":
@@ -490,6 +648,50 @@ def main(argv: Optional[List[str]] = None) -> int:
                 )
             return 0
 
+        if args.command == "signoff":
+            channel = _confirm_human_entry(
+                args.confirm_human,
+                f"Signing off project '{args.project}' as '{args.by}': {args.summary}",
+            )
+            _print(
+                store.record_human_signoff(
+                    args.project,
+                    actor_name=args.by,
+                    summary=args.summary,
+                    decision_type=args.decision_type,
+                    rationale=args.rationale,
+                    manuscript_ids=args.manuscript,
+                    claim_ids=args.claim,
+                    human_contribution_level=args.level,
+                    confirmation_channel=channel,
+                )
+            )
+            return 0
+
+        if args.command == "approve":
+            channel = _confirm_human_entry(
+                args.confirm_human,
+                f"Approving proposal '{args.proposal_id}' in project '{args.project}' as '{args.by}'",
+            )
+            _print(
+                store.approve_pending_judgment(
+                    args.project,
+                    args.proposal_id,
+                    actor_name=args.by,
+                    rationale=args.rationale,
+                    human_contribution_level=args.level,
+                    confirmation_channel=channel,
+                )
+            )
+            return 0
+
+        if args.command == "checkpoint":
+            if args.cp_cmd == "create":
+                _print(create_checkpoint(store, args.project, label=args.label, note=args.note))
+            elif args.cp_cmd == "list":
+                _print({"project_id": args.project, "checkpoints": list_checkpoints(store, args.project)})
+            return 0
+
         if args.command == "receipt":
             cmd = list(args.cmd)
             if cmd and cmd[0] == "--":
@@ -502,22 +704,49 @@ def main(argv: Optional[List[str]] = None) -> int:
                 cmd,
                 cwd=Path(args.cwd) if args.cwd else None,
                 timeout_sec=args.timeout,
+                input_files=[Path(x) for x in args.inputs] or None,
+                output_files=[Path(x) for x in args.outputs] or None,
                 claim_ids=args.claim,
+                issue_ids=args.issue,
+                episode_id=args.episode,
+                lifecycle_scope=args.lifecycle_scope,
                 summary=args.summary,
             )
             _print(res)
             return 0 if res["exit_code"] == 0 else 1
 
         if args.command == "sync":
-            _print(sync_workspace(store, args.project, seal=args.seal))
+            _print(
+                sync_workspace(
+                    store,
+                    args.project,
+                    seal=args.seal,
+                    register_discovered=args.discover_register,
+                )
+            )
             return 0
 
         if args.command == "diff":
-            _print(diff_files_and_state(store, args.project, Path(args.file_a), Path(args.file_b)))
+            _print(
+                diff_files_and_state(
+                    store,
+                    args.project,
+                    Path(args.file_a),
+                    Path(args.file_b),
+                    from_checkpoint=args.from_checkpoint,
+                    to_checkpoint=args.to_checkpoint,
+                )
+            )
             return 0
 
         if args.command == "gate":
-            report = evaluate_gate(store, args.project, scope=args.scope, target_venue=args.target)
+            report = evaluate_gate(
+                store,
+                args.project,
+                scope=args.scope,
+                target_venue=args.target,
+                manuscript_ids=args.manuscript,
+            )
             _print(report)
             return 0 if report["release_state"] != "HOLD" else 2
 
@@ -558,10 +787,56 @@ def main(argv: Optional[List[str]] = None) -> int:
                         store, args.project, args.opportunity_id, args.decision, actor_name=args.by, rationale=args.rationale
                     )
                 )
+            elif args.disc_cmd == "mvr":
+                _print(
+                    record_mvr_result(
+                        store,
+                        args.project,
+                        args.opportunity_id,
+                        evidence_id=args.evidence_id,
+                        supports_opportunity=args.supports,
+                        note=args.note,
+                    )
+                )
+            return 0
+
+        if args.command == "provenance":
+            if args.prov_cmd == "record":
+                channel = (
+                    _confirm_human_entry(
+                        args.confirm_human,
+                        f"Recording human contribution [{args.kind}] in '{args.project}' as '{args.by}': {args.summary}",
+                    )
+                    if args.actor_type == "HUMAN_SIGNED"
+                    else "cli_confirmed"
+                )
+                _print(
+                    record_contribution_step(
+                        store,
+                        args.project,
+                        contributor_type=args.actor_type,
+                        contributor_name=args.by,
+                        contribution_kind=args.kind,
+                        summary=args.summary,
+                        target_ids=args.target,
+                        rationale=args.rationale,
+                        human_contribution_level=args.level,
+                        confirmation_channel=channel,
+                    )
+                )
+            elif args.prov_cmd == "report":
+                _print(build_contribution_provenance_report(store, args.project))
             return 0
 
         if args.command == "progress":
-            _print(build_progress_report(store, args.project))
+            _print(
+                build_progress_report(
+                    store,
+                    args.project,
+                    baseline_checkpoint=args.from_checkpoint,
+                    target_checkpoint=args.to_checkpoint,
+                )
+            )
             return 0
 
         if args.command == "align":
@@ -588,8 +863,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             _print(build_economics_report(store, args.project))
             return 0
 
+        if args.command == "skill":
+            if args.skill_cmd == "path":
+                _print({"skill_root": str(locate_skill_root())})
+            elif args.skill_cmd == "verify":
+                res = verify_skill_bundle()
+                _print(res)
+                return 0 if res["valid"] else 1
+            elif args.skill_cmd == "install":
+                _print(install_skill(Path(args.target), overwrite=args.overwrite))
+            return 0
+
         if args.command == "bench":
-            res = run_builtin_regression_bench()
+            res = run_full_60_task_benchmark() if args.suite == "full" else run_builtin_regression_bench()
             _print(res)
             return 0 if res["verdict"] == "PASS" else 1
 

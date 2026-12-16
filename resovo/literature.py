@@ -15,12 +15,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .capability_log import log_capability, utc_now_iso
+from .pdf_text import extract_text_from_file
 from .schemas import Evidence, make_id
 from .store import ResearchStore
 
 DOI_RE = re.compile(r"(10\.\d{4,9}/[^\s,;)\]>\"']+)", re.I)
 ARXIV_RE = re.compile(r"arXiv:(\d{4}\.\d{4,5}(?:v\d+)?)", re.I)
-REF_HEADER_RE = re.compile(r"^#{1,3}\s+References\b", re.I | re.M)
+REF_HEADER_RE = re.compile(r"(?:^#{1,3}\s+References\b|^\s*References\s*$)", re.I | re.M)
 
 
 def parse_references_from_text(text: str) -> List[Dict[str, str]]:
@@ -74,14 +75,57 @@ def extract_and_register_references(
         for e in existing
         if e.get("evidence_class") == "literature_primary"
     }
+    existing_dois = {
+        (e.get("metadata") or {}).get("doi", "").lower()
+        for e in existing
+        if e.get("evidence_class") == "literature_primary" and (e.get("metadata") or {}).get("doi")
+    }
+    existing_arxivs = {
+        (e.get("metadata") or {}).get("arxiv", "").lower()
+        for e in existing
+        if e.get("evidence_class") == "literature_primary" and (e.get("metadata") or {}).get("arxiv")
+    }
+    existing_norm = {
+        re.sub(r"[^a-z0-9]+", "", c.lower())[:80]
+        for c in existing_cites
+        if c
+    }
 
     added: List[str] = []
     skipped = 0
+    extraction_notes: List[Dict[str, str]] = []
     for fp in paths:
-        parsed = parse_references_from_text(fp.read_text(encoding="utf-8", errors="replace"))
+        text, extractor = extract_text_from_file(fp)
+        extraction_notes.append({"file": fp.name, "extractor": extractor})
+        if not text:
+            continue
+        parsed = parse_references_from_text(text)
+        # Fallback for PDF/plain text where blank lines may collapse between numbered [1] entries
+        if not parsed and REF_HEADER_RE.search(text):
+            sec = text[REF_HEADER_RE.search(text).end():]  # type: ignore[union-attr]
+            for line in sec.splitlines():
+                s = line.strip()
+                if len(s) >= 15 and (s.startswith("[") or DOI_RE.search(s) or ARXIV_RE.search(s)):
+                    doi_m = DOI_RE.search(s)
+                    ax_m = ARXIV_RE.search(s)
+                    parsed.append(
+                        {
+                            "citation": s[:320],
+                            "doi": doi_m.group(1).rstrip(".") if doi_m else "",
+                            "arxiv": ax_m.group(1) if ax_m else "",
+                        }
+                    )
         for item in parsed:
             cite = item["citation"].strip()
-            if cite in existing_cites:
+            doi_l = item["doi"].lower()
+            ax_l = item["arxiv"].lower()
+            norm_k = re.sub(r"[^a-z0-9]+", "", cite.lower())[:80]
+            if (
+                cite in existing_cites
+                or (doi_l and doi_l in existing_dois)
+                or (ax_l and ax_l in existing_arxivs)
+                or (norm_k and norm_k in existing_norm)
+            ):
                 skipped += 1
                 continue
             ev = Evidence(
@@ -98,6 +142,12 @@ def extract_and_register_references(
             )
             store.put_primitive("evidence", ev.to_dict())
             existing_cites.add(cite)
+            if doi_l:
+                existing_dois.add(doi_l)
+            if ax_l:
+                existing_arxivs.add(ax_l)
+            if norm_k:
+                existing_norm.add(norm_k)
             added.append(ev.id)
 
     log_capability(
@@ -111,6 +161,7 @@ def extract_and_register_references(
         "added_count": len(added),
         "skipped_existing": skipped,
         "added_ids": added,
+        "extractors": extraction_notes,
     }
 
 

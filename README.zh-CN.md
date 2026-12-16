@@ -6,7 +6,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **当前状态：** `v1.0.0`（OVO Lab 创始人自用主力工具）。确定性内核、11 工具 MCP 服务、宿主 Skills、科研组合/经济度量模块与离线回归评测已全量交付并验证；跨模型真实对照实验数据尚未采集，不将 Resovo 闸门通过等同于外部同行评审或发表保证。
+> **当前状态：** `v1.1.0`（OVO Lab 创始人自用主力工具 · Scientific Trust Foundation）。确定性内核、不可变科学快照（Scientific Checkpoint）与真实版本间 Delta Q、三层级问题关闭约束、独立人工签署入口与 SHA-256 强绑定、依赖闭包 L1–L4 闸门（支持探索态隔离、PDF 扫描与期刊策略）、Wheel 内置宿主 Skills、11 工具 MCP 服务及负向诚信回归评测已全量交付验证；跨模型真实对照实验数据尚未采集，不将 Resovo 闸门通过等同于外部同行评审或发表保证。
 
 ---
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "resovo"
-version = "1.0.0"
-description = "Resovo: A personal research lab powered by AI agents. Thin deterministic research kernel, typed 7-primitive graph, execution receipts, graded release gates, and host-native agentic research skills."
+version = "1.1.0"
+description = "Resovo: A personal research lab powered by AI agents. Thin deterministic research kernel, typed 7-primitive graph, immutable scientific checkpoints, execution receipts, graded closure release gates, and host-native agentic research skills."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -22,10 +22,20 @@ Documentation = "https://github.com/roy-tong/Resovo/tree/main/docs"
 [project.optional-dependencies]
 family = ["ovo-lab>=1.4.0"]
 yaml = ["PyYAML>=6.0"]
+pdf = ["pypdf>=4.0"]
 
 [project.scripts]
 resovo = "resovo.cli:main"
 resovo-mcp = "resovo.mcp:main"
 
-[tool.setuptools.packages.find]
-include = ["resovo*"]
+[tool.setuptools]
+packages = ["resovo", "resovo._skills", "resovo._skills.references"]
+
+[tool.setuptools.package-dir]
+resovo = "resovo"
+"resovo._skills" = "skills/resovo"
+"resovo._skills.references" = "skills/resovo/references"
+
+[tool.setuptools.package-data]
+"resovo._skills" = ["*.md"]
+"resovo._skills.references" = ["*.md"]

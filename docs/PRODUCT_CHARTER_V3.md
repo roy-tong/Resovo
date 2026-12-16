@@ -2,7 +2,7 @@
 
 **Product:** `resovo.` — A personal research lab powered by AI agents  
 **Track:** OVO Lab Founder Self-Use Track (Host-First · Local-First)  
-**Version:** V3.0 Charter / V0.1 Implementation (`0.1.0`)
+**Version:** V3.0 Charter / V1.1 Implementation (`1.1.0`)
 
 ## 1. Core Positioning
 
@@ -39,6 +39,6 @@ Resovo is **not** a general AI Scientist or a heavy research ERP. It is a thin d
 
 ## Evidence Boundaries
 
-- This charter defines product architecture and V0.1 contracts; capability claims remain gated by automated tests and real research trials.
+- This charter defines product architecture and V1.1 contracts; capability claims remain gated by automated negative integrity tests and real research trials.
 - Cross-product handoff contracts reduce misrepresentation risk but do not replace downstream editorial checks.
 - Future model upgrades may retire Skill heuristics while preserving the underlying Research Workspace assets.

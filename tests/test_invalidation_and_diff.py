@@ -40,7 +40,7 @@ class TestInvalidationAndDiff(unittest.TestCase):
             Evidence(
                 id="EVID-R",
                 project_id="p1",
-                evidence_class="run_receipt",
+                evidence_class="analytical_proof",
                 summary="old proof check",
                 verification_status="PASS",
             ).to_dict(),
@@ -54,6 +54,9 @@ class TestInvalidationAndDiff(unittest.TestCase):
         )
         self.store.put_primitive(
             "link", Link(id="L3", project_id="p1", source_id="CLM-C", target_id="CLM-A", relation="related_to").to_dict()
+        )
+        self.store.put_primitive(
+            "link", Link(id="L5", project_id="p1", source_id="CLM-A", target_id="EVID-R", relation="verified_against").to_dict()
         )
         self.store.put_primitive(
             "link",

@@ -68,7 +68,27 @@ class TestReceiptAndIssues(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.close_issue("exp", "ISS-CRIT", receipt_ids=["FAKE-ID"], closed_by="agent")
 
-        rcpt = run_receipt(self.store, "exp", [sys.executable, "-c", "print('fixed')"])
+        # Vacuous unrelated receipt MUST be rejected for critical resolution (RES-103/104)
+        vacuous = run_receipt(self.store, "exp", [sys.executable, "-c", "print('fixed')"])
+        with self.assertRaises(ValueError):
+            self.store.close_issue(
+                "exp",
+                "ISS-CRIT",
+                receipt_ids=[vacuous["receipt"]["id"]],
+                closed_by="agent",
+            )
+
+        # Grounded script input linked to the issue CAN resolve it cleanly
+        fix_script = self.ws / "fix_boundary.py"
+        fix_script.write_text("assert 2 + 2 == 4\nprint('boundary fixed')\n", encoding="utf-8")
+        rcpt = run_receipt(
+            self.store,
+            "exp",
+            [sys.executable, "fix_boundary.py"],
+            input_files=[fix_script],
+            issue_ids=["ISS-CRIT"],
+            summary="Verify boundary counterexample fix",
+        )
         closed = self.store.close_issue(
             "exp",
             "ISS-CRIT",
@@ -76,6 +96,7 @@ class TestReceiptAndIssues(unittest.TestCase):
             closed_by="agent",
         )
         self.assertEqual(closed["status"], "RESOLVED")
+        self.assertEqual(closed["resolution_stage"], "SCIENTIFIC_ISSUE_RESOLVED")
         self.assertEqual(closed["closure_receipt_ids"], [rcpt["receipt"]["id"]])
 
 

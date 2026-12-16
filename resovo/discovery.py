@@ -1,11 +1,13 @@
-"""Research Discovery, 7-Layer Novelty Dossier & Minimum Viable Research (MVR).
+"""Research Discovery, 7-Layer Evidence-Grounded Novelty Adversary & MVR (V1.2 §5.1–§5.2).
 
-Implements V3.0 §5 and §16:
-- 8-dimension Research Opportunity screening (non-compensatory: preserves every
-  dimension rather than collapsing to a single fake score).
-- 7-layer Novelty Dossier (N1 Concept .. N7 Evidence) grounded in registered
-  competing literature and explicit unsearched boundaries.
-- Minimum Viable Research (MVR) plan + Go / No-Go human decision logging.
+Implements:
+- Active opportunity discovery: observed anomaly, competing theories,
+  explanatory gap, non-compensatory 8-dimension screening, and falsifiable
+  Minimum Viable Research (MVR) execution binding.
+- 7-layer Novelty Dossier (N1 Concept .. N7 Evidence) with mandatory primary
+  literature evidence grounding (ungrounded claims of novelty are downgraded
+  to UNCHECKED) and the 6-attack Novelty Adversary falsification checklist.
+- Go / No-Go human decision logging (`STOP` isolated as `rejected_history`).
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .capability_log import log_capability, utc_now_iso
-from .schemas import Claim, Issue, Judgment, Link, make_id
+from .schemas import Claim, Judgment, Link, make_id
 from .store import ResearchStore
 
 SCHEMA_OPPORTUNITY_DOSSIER = "resovo.opportunity-dossier/1"
@@ -43,6 +45,18 @@ NOVELTY_LAYERS = (
     "N7_evidence",
 )
 
+# 6 adversarial attacks attempting to DISPROVE novelty (Review §5.2)
+ADVERSARIAL_NOVELTY_TESTS = (
+    "concept_renaming",
+    "direct_deduction",
+    "variable_substitution",
+    "cross_discipline_isomorphism",
+    "existing_empirical_result",
+    "no_new_testable_prediction",
+)
+
+ADVERSARIAL_OUTCOMES = ("UNCHECKED", "SURVIVED", "VULNERABLE", "REFUTED_AS_DUPLICATE")
+
 GO_NO_GO_DECISIONS = ("PROCEED", "NARROW", "MERGE", "PAUSE", "STOP")
 
 
@@ -53,16 +67,27 @@ def register_opportunity(
     *,
     dimensions: Optional[Dict[str, str]] = None,
     mvr_plan: Optional[List[str]] = None,
+    observed_anomaly: str = "",
+    competing_theories: Optional[List[str]] = None,
+    explanatory_gap: str = "",
     origin_actor: str = "AI_PROPOSED",
     scope: str = "",
 ) -> Dict[str, Any]:
-    """Register a candidate research opportunity and evaluate 8 value dimensions."""
+    """Register a candidate research opportunity grounded in anomaly, competing theories & MVR."""
     eval_dims: Dict[str, str] = {}
     for d in VALUE_DIMENSIONS:
         val = (dimensions or {}).get(d, "UNKNOWN").upper()
         if val not in DIMENSION_RATINGS:
             raise ValueError(f"Invalid rating '{val}' for dimension '{d}'. Use {DIMENSION_RATINGS}.")
         eval_dims[d] = val
+
+    conditions = list(
+        mvr_plan or ["Define falsifiable Minimum Viable Research (MVR) test before full drafting."]
+    )
+    if observed_anomaly:
+        conditions.append(f"anomaly={observed_anomaly}")
+    if explanatory_gap:
+        conditions.append(f"explanatory_gap={explanatory_gap}")
 
     opp = Claim(
         id=make_id("OPP"),
@@ -71,7 +96,7 @@ def register_opportunity(
         statement=statement,
         status="PROPOSED",
         scope=scope or "candidate_research_opportunity",
-        conditions=mvr_plan or ["Define falsifiable Minimum Viable Research (MVR) test before full drafting."],
+        conditions=conditions,
         limitations=[f"{k}={v}" for k, v in eval_dims.items() if v in ("WEAK", "UNKNOWN")],
         origin_actor=origin_actor,
     )
@@ -92,15 +117,60 @@ def register_opportunity(
         "project_id": project_id,
         "opportunity_id": opp.id,
         "statement": statement,
+        "observed_anomaly": observed_anomaly,
+        "competing_theories": list(competing_theories or []),
+        "explanatory_gap": explanatory_gap,
         "dimensions": eval_dims,
         "weak_dimensions": weak_dims,
         "unknown_dimensions": unknown_dims,
         "mvr_plan": opp.conditions,
         "recommendation": recommendation,
-        "boundary": "Non-compensatory screening; requires human Go/No-Go judgment and MVR execution.",
+        "architecture_layer": "skill_assisted_screening",
+        "boundary": "Non-compensatory screening; requires falsifiable MVR execution and human Go/No-Go judgment.",
     }
     log_capability(store.home, "resovo_discover_opportunity", "ok", detail=f"{project_id}:{opp.id}")
     return {"opportunity": record, "dossier": dossier}
+
+
+def record_mvr_result(
+    store: ResearchStore,
+    project_id: str,
+    opportunity_id: str,
+    *,
+    evidence_id: str,
+    supports_opportunity: bool,
+    note: str = "",
+) -> Dict[str, Any]:
+    """Bind a real executed MVR receipt/evidence to a candidate research opportunity (§5.1)."""
+    opp = store.get_primitive(project_id, "claim", opportunity_id)
+    if opp is None:
+        raise KeyError(f"Unknown opportunity claim: {opportunity_id}")
+    ev = store.get_primitive(project_id, "evidence", evidence_id)
+    if ev is None:
+        raise KeyError(f"Unknown MVR evidence: {evidence_id}")
+    if ev.get("verification_status") != "PASS":
+        raise ValueError(
+            f"MVR evidence {evidence_id} has verification_status='{ev.get('verification_status')}' (must be PASS)."
+        )
+
+    relation = "supported_by" if supports_opportunity else "contradicted_by"
+    lk = Link(
+        id=make_id("LNK"),
+        project_id=project_id,
+        source_id=opportunity_id,
+        target_id=evidence_id,
+        relation=relation,
+        confidence="registered_deterministic",
+        note=note or f"MVR falsification test ({relation})",
+    )
+    saved_link = store.put_primitive("link", lk.to_dict())
+
+    updated = dict(opp)
+    updated["status"] = "SUPPORTED" if supports_opportunity else "CONTESTED"
+    updated["recorded_at"] = utc_now_iso()
+    saved_opp = store.put_primitive("claim", updated)
+    log_capability(store.home, "resovo_mvr_result", "ok", detail=f"{project_id}:{opportunity_id}:{relation}")
+    return {"opportunity": saved_opp, "link": saved_link, "mvr_outcome": relation}
 
 
 def build_novelty_dossier(
@@ -109,10 +179,18 @@ def build_novelty_dossier(
     target_claim_id: str,
     *,
     layer_assessments: Optional[Dict[str, Dict[str, Any]]] = None,
+    adversarial_attacks: Optional[Dict[str, Dict[str, Any]]] = None,
     unsearched_scope: Optional[List[str]] = None,
     out_file: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Assemble a 7-layer Novelty Dossier grounded in registered competing literature."""
+    """Assemble an evidence-grounded 7-layer Novelty Dossier & 6-attack Adversary audit (§5.2).
+
+    Strict grounding rule: any layer asserting CHECKED / PASS / NOVEL / DEFENDED
+    MUST be backed by at least one verified (PASS) ``literature_primary`` Evidence
+    ID (either explicitly cited via ``evidence_ids`` or deterministically linked
+    to ``target_claim_id``). Ungrounded novelty assertions are downgraded to
+    ``UNCHECKED`` and flagged in ``ungrounded_layers``.
+    """
     claim = store.get_primitive(project_id, "claim", target_claim_id)
     if claim is None:
         raise KeyError(f"Unknown claim: {target_claim_id}")
@@ -136,6 +214,10 @@ def build_novelty_dossier(
         if lk["target_id"] == target_claim_id
     }
     linked_lit = [e for e in competing_refs if e["id"] in linked_ids]
+    verified_linked_ids = {
+        e["id"] for e in linked_lit if e.get("verification_status") == "PASS"
+    }
+
     novelty_issues = [
         i
         for i in issues
@@ -144,13 +226,75 @@ def build_novelty_dossier(
     ]
 
     layers: Dict[str, Dict[str, Any]] = {}
+    ungrounded_layers: List[str] = []
     for layer in NOVELTY_LAYERS:
         provided = (layer_assessments or {}).get(layer, {})
+        raw_status = str(provided.get("status", "UNCHECKED")).upper()
+        cited_ev_ids = list(provided.get("evidence_ids", []))
+
+        # Validate cited primary literature IDs
+        verified_ev_ids: List[str] = []
+        invalid_ev_ids: List[str] = []
+        for eid in cited_ev_ids:
+            ev = evidence_map.get(eid)
+            if ev and ev.get("evidence_class") == "literature_primary" and ev.get("verification_status") == "PASS":
+                verified_ev_ids.append(eid)
+            else:
+                invalid_ev_ids.append(eid)
+
+        effective_verified = verified_ev_ids or sorted(verified_linked_ids)
+        grounded = bool(effective_verified) and not bool(invalid_ev_ids)
+
+        if raw_status in ("CHECKED", "PASS", "NOVEL", "DEFENDED") and not grounded:
+            effective_status = "UNCHECKED"
+            grounding_note = (
+                f"Downgraded from {raw_status}: requires verified (PASS) literature_primary evidence "
+                f"(invalid_cited={invalid_ev_ids}, verified_linked={len(verified_linked_ids)})."
+            )
+            ungrounded_layers.append(layer)
+        else:
+            effective_status = raw_status
+            grounding_note = "Grounded in verified primary literature." if effective_status != "UNCHECKED" else "Not yet checked."
+
         layers[layer] = {
-            "status": provided.get("status", "UNCHECKED"),
+            "status": effective_status,
+            "requested_status": raw_status,
+            "grounded": grounded if raw_status != "UNCHECKED" else False,
+            "grounding_note": grounding_note,
+            "verified_evidence_ids": effective_verified if raw_status != "UNCHECKED" else [],
             "closest_prior_art": provided.get("closest_prior_art", []),
             "claimed_delta": provided.get("claimed_delta", ""),
             "overlap_risk": provided.get("overlap_risk", "UNKNOWN"),
+        }
+
+    # 6-Attack Novelty Adversary checklist (§5.2)
+    adversary: Dict[str, Dict[str, Any]] = {}
+    vulnerable_attacks: List[str] = []
+    survived_attacks = 0
+    for atk in ADVERSARIAL_NOVELTY_TESTS:
+        item = (adversarial_attacks or {}).get(atk, {})
+        outcome = str(item.get("outcome", "UNCHECKED")).upper()
+        if outcome not in ADVERSARIAL_OUTCOMES:
+            raise ValueError(f"Invalid adversarial outcome '{outcome}' for '{atk}'. Use {ADVERSARIAL_OUTCOMES}.")
+        ev_ids = [
+            eid
+            for eid in item.get("evidence_ids", [])
+            if eid in evidence_map
+            and evidence_map[eid].get("evidence_class") == "literature_primary"
+            and evidence_map[eid].get("verification_status") == "PASS"
+        ]
+        # Surviving an adversarial attack requires verified primary literature backing!
+        effective_outcome = outcome
+        if outcome == "SURVIVED" and not (ev_ids or verified_linked_ids):
+            effective_outcome = "UNCHECKED"
+        if effective_outcome == "SURVIVED":
+            survived_attacks += 1
+        if effective_outcome in ("VULNERABLE", "REFUTED_AS_DUPLICATE"):
+            vulnerable_attacks.append(atk)
+        adversary[atk] = {
+            "outcome": effective_outcome,
+            "counter_evidence_ids": ev_ids,
+            "note": item.get("note", ""),
         }
 
     open_challenges = [i["id"] for i in novelty_issues if i.get("status") in ("OPEN", "REOPENED")]
@@ -164,7 +308,12 @@ def build_novelty_dossier(
         "statement": claim["statement"],
         "layers": layers,
         "checked_layers_count": checked_layers,
+        "ungrounded_layers": ungrounded_layers,
+        "adversarial_checks": adversary,
+        "adversarial_survived_count": survived_attacks,
+        "adversarial_vulnerable": vulnerable_attacks,
         "linked_literature_count": len(linked_lit),
+        "verified_literature_count": len(verified_linked_ids),
         "linked_literature": [
             {
                 "id": e["id"],
@@ -178,7 +327,10 @@ def build_novelty_dossier(
         "unsearched_scope": unsearched_scope or [
             "Non-English literature, unpublished working papers, and paywalled full texts not directly inspected."
         ],
-        "boundary": "No search system can prove absolute global originality; this dossier documents checked competitors, deltas, and remaining unknowns.",
+        "boundary": (
+            "Novelty claims are accepted only when grounded in verified primary literature and "
+            "tested against the 6-attack Novelty Adversary checklist; no search proves absolute global originality."
+        ),
     }
     if out_file is not None:
         out_file.parent.mkdir(parents=True, exist_ok=True)
@@ -222,6 +374,7 @@ def record_go_no_go(
     if dec == "STOP":
         updated = dict(opp)
         updated["status"] = "REFUTED"
+        updated["lifecycle_scope"] = "rejected_history"
         updated["version"] = int(updated.get("version", 1)) + 1
         updated["recorded_at"] = utc_now_iso()
         store.put_primitive("claim", updated)
