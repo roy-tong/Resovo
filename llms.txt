@@ -1,6 +1,6 @@
 # Resovo
 
-> OVO Lab personal research lab powered by AI agents (`v1.1.0`).
+> OVO Lab personal research lab powered by AI agents (`v1.1.1`).
 > Host-First, Local-First thin deterministic research kernel + wheel-bundled Agentic Research Skills.
 
 ## Entrypoints

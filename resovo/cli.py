@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -177,8 +178,17 @@ def _inbox_payload(store: ResearchStore, project_id: str) -> Dict[str, Any]:
 
 
 def _confirm_human_entry(confirm_flag: bool, prompt_text: str) -> str:
-    """Verify independent human confirmation via interactive TTY or explicit flag (RES-105)."""
+    """Verify independent human confirmation via interactive TTY or explicit flag (RES-203).
+
+    Blocks ``--confirm-human`` when ``RESOVO_AGENT_MODE=1`` is set in the environment,
+    and notes collaborative local trust boundaries clearly.
+    """
     if confirm_flag:
+        if os.environ.get("RESOVO_AGENT_MODE", "").strip().lower() in ("1", "true", "yes"):
+            raise PermissionError(
+                "Autonomous agent environment (RESOVO_AGENT_MODE=1) cannot use --confirm-human. "
+                "Queue a PENDING_HUMAN_APPROVAL proposal and let the human confirm interactively."
+            )
         return "cli_confirmed"
     if sys.stdin is not None and sys.stdin.isatty():
         answer = input(f"{prompt_text}\nType 'SIGN' to confirm human accountability: ").strip()

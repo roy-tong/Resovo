@@ -109,6 +109,16 @@ ISSUE_RESOLUTION_STAGES = (
     "SCIENTIFIC_ISSUE_RESOLVED",
 )
 
+VERIFICATION_AUTHORITIES = (
+    "",
+    "PROPOSED",
+    "EVIDENCE_ATTACHED",
+    "MACHINE_CHECKED",
+    "INDEPENDENTLY_CHECKED",
+    "HUMAN_ACCEPTED",
+    "EXTERNAL_REVIEWED",
+)
+
 ACTOR_TYPES = (
     "AI_PROPOSED",
     "MACHINE_VERIFIED",
@@ -242,8 +252,10 @@ class Claim:
     scope: str = ""
     limitations: List[str] = field(default_factory=list)
     manuscript_anchor: str = ""
+    manuscript_id: str = ""
     objective_ref: str = ""
     origin_actor: str = "AI_PROPOSED"
+    verification_authority: str = "PROPOSED"
     capture_status: str = "CAPTURED"
     lifecycle_scope: str = "active"
     version: int = 1
@@ -258,6 +270,8 @@ class Claim:
             raise ValueError(f"Invalid claim status: {self.status}")
         if self.origin_actor not in ACTOR_TYPES:
             raise ValueError(f"Invalid origin_actor: {self.origin_actor}")
+        if self.verification_authority not in VERIFICATION_AUTHORITIES:
+            raise ValueError(f"Invalid verification_authority: {self.verification_authority}")
         if self.capture_status not in CAPTURE_STATUSES:
             raise ValueError(f"Invalid capture_status: {self.capture_status}")
         if self.lifecycle_scope not in LIFECYCLE_SCOPES:
@@ -278,6 +292,8 @@ class Evidence:
     verification_method: str = ""
     verification_status: str = "UNCHECKED"
     verification_scope: str = ""
+    verification_authority: str = "EVIDENCE_ATTACHED"
+    manuscript_id: str = ""
     independence: Dict[str, str] = field(
         default_factory=lambda: {
             "implementation": "unknown",
@@ -347,6 +363,8 @@ class Issue:
     description: str = ""
     affected_ids: List[str] = field(default_factory=list)
     closure_criteria: List[str] = field(default_factory=list)
+    satisfied_criteria: List[str] = field(default_factory=list)
+    criteria_evidence_map: Dict[str, str] = field(default_factory=dict)
     closure_receipt_ids: List[str] = field(default_factory=list)
     status: str = "OPEN"
     resolution_stage: str = "NONE"
@@ -386,6 +404,8 @@ class Judgment:
     target_versions: Dict[str, Any] = field(default_factory=dict)
     artifact_hashes: List[str] = field(default_factory=list)
     issue_scope: List[str] = field(default_factory=list)
+    source_ref: str = ""
+    approval_receipt_sha256: str = ""
     outcome: str = "RECORDED"
     human_contribution_level: str = "N/A"
     confirmation_channel: str = "kernel_api"
@@ -547,10 +567,14 @@ def validate_primitive_record(
         if rec.get("status") not in CLAIM_STATUSES:
             raise ValueError(f"Invalid claim status: {rec.get('status')}")
         rec.setdefault("origin_actor", "AI_PROPOSED")
+        rec.setdefault("verification_authority", "PROPOSED")
+        rec.setdefault("manuscript_id", "")
         rec.setdefault("capture_status", "CAPTURED")
         rec.setdefault("lifecycle_scope", "active")
         if rec["origin_actor"] not in ACTOR_TYPES:
             raise ValueError(f"Invalid origin_actor: {rec['origin_actor']}")
+        if rec["verification_authority"] not in VERIFICATION_AUTHORITIES:
+            raise ValueError(f"Invalid verification_authority: {rec['verification_authority']}")
         if rec["capture_status"] not in CAPTURE_STATUSES:
             raise ValueError(f"Invalid capture_status: {rec['capture_status']}")
         if rec["lifecycle_scope"] not in LIFECYCLE_SCOPES:
@@ -574,6 +598,10 @@ def validate_primitive_record(
             raise ValueError(f"Invalid verification_status: {rec.get('verification_status')}")
         rec.setdefault("capture_status", "CAPTURED")
         rec.setdefault("lifecycle_scope", "active")
+        rec.setdefault("verification_authority", "EVIDENCE_ATTACHED")
+        rec.setdefault("manuscript_id", "")
+        if rec["verification_authority"] not in VERIFICATION_AUTHORITIES:
+            raise ValueError(f"Invalid verification_authority: {rec['verification_authority']}")
         if rec["capture_status"] not in CAPTURE_STATUSES:
             raise ValueError(f"Invalid capture_status: {rec['capture_status']}")
         if rec["lifecycle_scope"] not in LIFECYCLE_SCOPES:
@@ -641,8 +669,16 @@ def validate_primitive_record(
         rec.setdefault("target_versions", {})
         rec.setdefault("artifact_hashes", [])
         rec.setdefault("issue_scope", [])
+        rec.setdefault("source_ref", "")
+        rec.setdefault("approval_receipt_sha256", "")
         if rec["actor_type"] in ("HUMAN_SIGNED", "EXTERNAL_REVIEWED") and not str(rec.get("actor_name", "")).strip():
             raise ValueError("HUMAN_SIGNED / EXTERNAL_REVIEWED requires non-empty actor_name")
+        if rec["actor_type"] == "EXTERNAL_REVIEWED" and not (
+            str(rec.get("source_ref", "")).strip() or str(rec.get("rationale", "")).strip()
+        ):
+            raise ValueError(
+                "EXTERNAL_REVIEWED requires an explicit source_ref or non-empty provenance rationale."
+            )
         if rec["actor_type"] == "HUMAN_SIGNED" and rec["confirmation_channel"] == "mcp_agent":
             raise PermissionError(
                 "MCP agents cannot commit HUMAN_SIGNED judgments directly; "

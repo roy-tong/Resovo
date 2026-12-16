@@ -1,14 +1,15 @@
 """Research Alignment (Drift Detection) & Non-Compensatory Scientific Progress Report.
 
-Implements V3.0 §6.2, §7.4, §7.5, §7.6 and V1.1 RES-101 / RES-102:
-- Checks active claims against frozen ``constitution.yaml`` objectives and
-  ``non_goals`` across the 7 Drift categories.
-- Computes the TRUE inter-version 5-axis non-compensatory scientific progress
-  vector DeltaQ = (DeltaN, DeltaT, DeltaE, DeltaR, DeltaI) by comparing two
-  Scientific Checkpoints (or a baseline checkpoint against live state), rather
-  than mistaking pre-existing static evidence for new progress.
-- Diagnoses the primary scientific bottleneck (and advises stopping prose
-  polishing when theory, originality, or evidence is the true blocker).
+Implements V3.0 §6.2, §7.4–§7.6 and V1.1.1 RES-208 / RES-209:
+- Separates PURE historical checkpoint-to-checkpoint comparison from live
+  project diagnostics (historical V6 -> V7 comparisons are immutable and NEVER
+  contaminated by subsequent V8+ edits).
+- Distinguishes three scientific progress axes alongside Delta Q:
+  1. ``knowledge_progress`` (new counterexamples, refutations, primary lit, mechanisms, boundaries)
+  2. ``manuscript_progress`` (active manuscript claim support & theory/novelty closure)
+  3. ``release_progress`` (reproducibility receipts, disclosures, signoffs, gate blockers)
+- Detects multi-revision diminishing-returns plateaus and advises stopping
+  prose polishing or pivoting/narrowing/stopping.
 """
 from __future__ import annotations
 
@@ -114,7 +115,9 @@ def check_alignment(store: ResearchStore, project_id: str) -> Dict[str, Any]:
 
 def _analyze_checkpoint_trajectory(
     checkpoints: List[Dict[str, Any]],
-    live_state: Dict[str, Any],
+    end_state: Dict[str, Any],
+    *,
+    include_end_state: bool = True,
 ) -> Dict[str, Any]:
     """Detect diminishing-returns scientific plateaus across consecutive checkpoints (§5.3)."""
     if not checkpoints:
@@ -127,7 +130,7 @@ def _analyze_checkpoint_trajectory(
             "rationale": "Record at least one Scientific Checkpoint to track multi-revision progress trajectory.",
         }
 
-    states = [cp["state"] for cp in checkpoints] + [live_state]
+    states = [cp["state"] for cp in checkpoints] + ([end_state] if include_end_state else [])
     consecutive_no_core_delta = 0
     prose_only_revisions = 0
 
@@ -174,12 +177,118 @@ def _analyze_checkpoint_trajectory(
         rationale = "No multi-revision scientific plateau detected."
 
     return {
-        "steps_analyzed": len(states) - 1,
+        "steps_analyzed": max(0, len(states) - 1),
         "consecutive_no_delta_steps": consecutive_no_core_delta,
         "prose_only_revisions": prose_only_revisions,
         "plateau_detected": plateau,
         "strategic_decision": decision,
         "rationale": rationale,
+    }
+
+
+def _compute_three_way_progress(
+    delta_details: Optional[Dict[str, Any]],
+    delta_vector: Dict[str, str],
+) -> Dict[str, Any]:
+    """Distinguish Knowledge Progress, Manuscript Progress, and Release Progress (RES-209)."""
+    if delta_details is None:
+        return {
+            "knowledge_progress": "indeterminate",
+            "manuscript_progress": "degraded" if any(delta_vector[k] == "degraded" for k in ("N_novelty", "T_theory", "E_evidence")) else "indeterminate",
+            "release_progress": "degraded" if any(delta_vector[k] == "degraded" for k in ("R_reproducibility", "I_integrity")) else "indeterminate",
+            "note": "Record a baseline checkpoint to separate Knowledge, Manuscript, and Release deltas.",
+        }
+
+    # Knowledge Progress: discovering counterexamples, refutations, verified literature, new mechanisms/claims, or boundary refinements IS positive knowledge!
+    new_counterexamples_or_nov = [
+        i for i in delta_details["issues_opened"] if i["issue_type"] in ("counterexample", "novelty_challenge")
+    ]
+    knowledge_positive = bool(
+        new_counterexamples_or_nov
+        or delta_details["lit_newly_verified"]
+        or delta_details["claims_added"]
+        or delta_details["theory_boundaries_refined"]
+        or delta_details["claims_newly_verified_or_supported"]
+        or delta_details["evidence_newly_passed"]
+        or delta_details["claims_newly_degraded"]
+    )
+    knowledge_progress = "positive" if knowledge_positive else "unchanged"
+
+    # Manuscript Progress: active paper's scientific claims, novelty, and theory readiness
+    ms_axes = (delta_vector["N_novelty"], delta_vector["T_theory"], delta_vector["E_evidence"])
+    if "degraded" in ms_axes:
+        manuscript_progress = "degraded"
+    elif "improved" in ms_axes:
+        manuscript_progress = "improved"
+    else:
+        manuscript_progress = "unchanged"
+
+    # Release Progress: reproducibility receipts, disclosures, signoffs, gate blockers
+    rel_axes = (delta_vector["R_reproducibility"], delta_vector["I_integrity"])
+    if "degraded" in rel_axes:
+        release_progress = "degraded"
+    elif "improved" in rel_axes:
+        release_progress = "improved"
+    else:
+        release_progress = "unchanged"
+
+    return {
+        "knowledge_progress": knowledge_progress,
+        "manuscript_progress": manuscript_progress,
+        "release_progress": release_progress,
+        "note": (
+            "Counterexamples or competing prior art can produce positive knowledge_progress "
+            "while temporarily degrading manuscript_progress and release_progress."
+        ),
+    }
+
+
+def _extract_state_views(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Extract normalized counts, open issues, and gate summary purely from a snapshot state (RES-208)."""
+    claims = [c for c in state.get("claims", {}).values() if c.get("lifecycle_scope", "active") == "active"]
+    evidence = [e for e in state.get("evidence", {}).values() if e.get("lifecycle_scope", "active") == "active"]
+    issues = list(state.get("issues", {}).values())
+    judgments = list(state.get("judgments", {}).values())
+    gate_sum = state.get("gate_summary", {})
+
+    open_issues = [i for i in issues if i.get("status") in ("OPEN", "REOPENED")]
+    resolved_issues = [i for i in issues if i.get("status") == "RESOLVED"]
+    critical_open = [i for i in open_issues if i.get("severity") == "critical"]
+    novelty_open = [i for i in open_issues if i.get("issue_type") == "novelty_challenge"]
+    theory_open = [i for i in open_issues if i.get("issue_type") in ("counterexample", "review_defect")]
+    rcpt_pass = [
+        e for e in evidence if e.get("evidence_class") == "run_receipt" and e.get("verification_status") == "PASS"
+    ]
+    rcpt_fail_or_exp = [
+        e
+        for e in evidence
+        if e.get("evidence_class") == "run_receipt" and e.get("verification_status") in ("FAIL", "EXPIRED")
+    ]
+    expired_claims = [c for c in claims if c.get("status") == "EXPIRED"]
+    verified_or_supported = [c for c in claims if c.get("status") in ("SUPPORTED", "VERIFIED", "OBSERVED")]
+    human_judgments = [
+        j
+        for j in judgments
+        if j.get("actor_type") == "HUMAN_SIGNED"
+        and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
+        and j.get("confirmation_channel") != "mcp_agent"
+    ]
+    return {
+        "claims": claims,
+        "evidence": evidence,
+        "open_issues": open_issues,
+        "resolved_issues": resolved_issues,
+        "critical_open": critical_open,
+        "novelty_open": novelty_open,
+        "theory_open": theory_open,
+        "rcpt_pass": rcpt_pass,
+        "rcpt_fail_or_exp": rcpt_fail_or_exp,
+        "expired_claims": expired_claims,
+        "verified_or_supported": verified_or_supported,
+        "human_judgments": human_judgments,
+        "gate_state": gate_sum.get("release_state", "HOLD"),
+        "gate_verdict": gate_sum.get("verdict", "UNPROVEN"),
+        "gate_blocker_count": int(gate_sum.get("blocker_count", 0)),
     }
 
 
@@ -190,45 +299,12 @@ def build_progress_report(
     baseline_checkpoint: Optional[str] = None,
     target_checkpoint: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Compute TRUE inter-version 5-axis Scientific Progress Report & bottleneck diagnosis (RES-102)."""
-    all_claims = store.list_primitives(project_id, "claim")
-    claims = [c for c in all_claims if c.get("lifecycle_scope", "active") == "active"]
-    all_evidence = store.list_primitives(project_id, "evidence")
-    evidence = [e for e in all_evidence if e.get("lifecycle_scope", "active") == "active"]
-    issues = store.list_primitives(project_id, "issue")
-    judgments = store.list_primitives(project_id, "judgment")
-    gate = evaluate_gate(store, project_id, scope="submission_ready")
-    alignment = check_alignment(store, project_id)
+    """Compute TRUE inter-version 5-axis Delta Q + 3-way Scientific Progress Report (RES-208 / RES-209).
 
-    open_issues = [i for i in issues if i.get("status") in ("OPEN", "REOPENED")]
-    resolved_issues = [i for i in issues if i.get("status") == "RESOLVED"]
-    critical_open = [i for i in open_issues if i.get("severity") == "critical"]
-
-    novelty_open = [i for i in open_issues if i.get("issue_type") == "novelty_challenge"]
-    theory_open = [
-        i for i in open_issues if i.get("issue_type") in ("counterexample", "review_defect")
-    ]
-    rcpt_pass = [
-        e
-        for e in evidence
-        if e.get("evidence_class") == "run_receipt" and e.get("verification_status") == "PASS"
-    ]
-    rcpt_fail_or_exp = [
-        e
-        for e in evidence
-        if e.get("evidence_class") == "run_receipt"
-        and e.get("verification_status") in ("FAIL", "EXPIRED")
-    ]
-    expired_claims = [c for c in claims if c.get("status") == "EXPIRED"]
-    verified_or_supported = [c for c in claims if c.get("status") in ("SUPPORTED", "VERIFIED", "OBSERVED")]
-    human_judgments = [
-        j
-        for j in judgments
-        if j.get("actor_type") == "HUMAN_SIGNED"
-        and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
-    ]
-
-    # Resolve baseline & target snapshots for true Delta Q
+    When ``target_checkpoint`` is explicitly supplied, ALL metrics, bottlenecks,
+    and trajectories are computed purely from historical snapshots up to
+    ``target_checkpoint`` — completely isolated from subsequent live activity!
+    """
     checkpoints = list_checkpoints(store, project_id)
     baseline_cp: Optional[Dict[str, Any]] = None
     target_cp: Optional[Dict[str, Any]] = None
@@ -241,31 +317,47 @@ def build_progress_report(
     if target_checkpoint is not None:
         target_cp = get_checkpoint(store, project_id, target_checkpoint)
 
-    live_snapshot = build_live_snapshot(store, project_id, gate_report=gate)
-    trajectory = _analyze_checkpoint_trajectory(checkpoints, live_snapshot)
+    historical_only = target_cp is not None
+    if historical_only:
+        to_state = target_cp["state"]
+        # Only include checkpoints up to target_cp for historical trajectory analysis
+        target_seq = int(target_cp.get("sequence", len(checkpoints)))
+        scoped_cps = [cp for cp in checkpoints if int(cp.get("sequence", 0)) <= target_seq]
+        trajectory = _analyze_checkpoint_trajectory(scoped_cps, to_state, include_end_state=False)
+        alignment_status = "HISTORICAL_SNAPSHOT_MODE"
+        first_blocker = f"{to_state.get('gate_summary', {}).get('blocker_count', 0)} blocker(s) at {target_cp['label']}"
+    else:
+        gate = evaluate_gate(store, project_id, scope="submission_ready")
+        alignment = check_alignment(store, project_id)
+        to_state = build_live_snapshot(store, project_id, gate_report=gate)
+        trajectory = _analyze_checkpoint_trajectory(checkpoints, to_state, include_end_state=True)
+        alignment_status = alignment["alignment_status"]
+        first_blocker = gate["blockers"][0] if gate.get("blockers") else ""
+
+    view = _extract_state_views(to_state)
 
     delta_details: Optional[Dict[str, Any]] = None
     if baseline_cp is not None:
-        to_state = target_cp["state"] if target_cp is not None else live_snapshot
         delta_details = diff_snapshots(baseline_cp["state"], to_state)
-        comparison_mode = "checkpoint_delta"
+        comparison_mode = "historical_checkpoint_pair" if historical_only else "checkpoint_to_live_delta"
 
         new_nov_open = [
-            i for i in (delta_details["issues_opened"] + delta_details["issues_reopened"])
+            i
+            for i in (delta_details["issues_opened"] + delta_details["issues_reopened"])
             if i["issue_type"] == "novelty_challenge"
         ]
         new_nov_resolved = [
             i for i in delta_details["issues_resolved"] if i["issue_type"] == "novelty_challenge"
         ]
         new_theory_open = [
-            i for i in (delta_details["issues_opened"] + delta_details["issues_reopened"])
+            i
+            for i in (delta_details["issues_opened"] + delta_details["issues_reopened"])
             if i["issue_type"] in ("counterexample", "review_defect")
         ]
         new_theory_resolved = [
             i for i in delta_details["issues_resolved"] if i["issue_type"] in ("counterexample", "review_defect")
         ]
 
-        # True inter-version 5-axis non-compensatory Delta Q
         if new_nov_open:
             n_axis = "degraded"
         elif delta_details["lit_newly_verified"] or new_nov_resolved:
@@ -321,40 +413,41 @@ def build_progress_report(
             "I_integrity": i_axis,
         }
     else:
-        # Without a baseline checkpoint, NEVER fabricate "improved" from static pre-existing state!
         comparison_mode = "no_baseline_checkpoint"
         delta_vector = {
-            "N_novelty": "degraded" if novelty_open else "indeterminate",
-            "T_theory": "degraded" if (theory_open or expired_claims) else "indeterminate",
-            "E_evidence": "degraded" if expired_claims else "indeterminate",
-            "R_reproducibility": "degraded" if rcpt_fail_or_exp else "indeterminate",
-            "I_integrity": "degraded" if gate["verdict"] == "FAIL" else "indeterminate",
+            "N_novelty": "degraded" if view["novelty_open"] else "indeterminate",
+            "T_theory": "degraded" if (view["theory_open"] or view["expired_claims"]) else "indeterminate",
+            "E_evidence": "degraded" if view["expired_claims"] else "indeterminate",
+            "R_reproducibility": "degraded" if view["rcpt_fail_or_exp"] else "indeterminate",
+            "I_integrity": "degraded" if view["gate_verdict"] == "FAIL" else "indeterminate",
         }
 
-    # Primary scientific bottleneck routing (V3.0 §7.5)
-    if critical_open:
+    progress_dimensions = _compute_three_way_progress(delta_details, delta_vector)
+
+    # Primary scientific bottleneck routing (computed purely from target snapshot state!)
+    if view["critical_open"]:
         bottleneck = {
             "category": "critical_scientific_defect",
             "stop_prose_polishing": True,
-            "recommended_next_action": f"Resolve {len(critical_open)} critical issue(s) with grounded, relevant receipts or independent verification before further drafting.",
+            "recommended_next_action": f"Resolve {len(view['critical_open'])} critical issue(s) with grounded, relevant receipts or independent verification before further drafting.",
         }
-    elif expired_claims or rcpt_fail_or_exp:
+    elif view["expired_claims"] or view["rcpt_fail_or_exp"]:
         bottleneck = {
             "category": "expired_or_failed_verification",
             "stop_prose_polishing": True,
             "recommended_next_action": "Re-run expired/failed verification receipts via `resovo receipt run`.",
         }
-    elif novelty_open:
+    elif view["novelty_open"]:
         bottleneck = {
             "category": "novelty_unresolved",
             "stop_prose_polishing": True,
-            "recommended_next_action": "Complete 7-layer Novelty Dossier with primary competing literature before expanding manuscript.",
+            "recommended_next_action": "Complete 7-layer Novelty Dossier with per-layer verified competing literature before expanding manuscript.",
         }
-    elif gate["blocker_count"] > 0:
+    elif view["gate_blocker_count"] > 0:
         bottleneck = {
             "category": "integrity_or_human_signoff_gap",
             "stop_prose_polishing": True,
-            "recommended_next_action": f"Clear {gate['blocker_count']} L1–L4 gate blocker(s): {gate['blockers'][0]}",
+            "recommended_next_action": f"Clear {view['gate_blocker_count']} L1–L4 gate blocker(s): {first_blocker}",
         }
     else:
         bottleneck = {
@@ -363,7 +456,12 @@ def build_progress_report(
             "recommended_next_action": "Proceed to external human peer review or submission export.",
         }
 
-    if any(v == "degraded" for v in delta_vector.values()) or critical_open or expired_claims or rcpt_fail_or_exp:
+    if (
+        any(v == "degraded" for v in delta_vector.values())
+        or view["critical_open"]
+        or view["expired_claims"]
+        or view["rcpt_fail_or_exp"]
+    ):
         overall_scientific_progress = "BLOCKED_OR_REGRESSED"
     elif any(v == "improved" for v in delta_vector.values()):
         overall_scientific_progress = "VERIFIED_ADVANCEMENT"
@@ -375,6 +473,7 @@ def build_progress_report(
         "at": utc_now_iso(),
         "project_id": project_id,
         "comparison_mode": comparison_mode,
+        "historical_isolated": historical_only,
         "baseline_checkpoint": (
             {"id": baseline_cp["id"], "label": baseline_cp["label"], "created_at": baseline_cp["created_at"]}
             if baseline_cp
@@ -386,28 +485,29 @@ def build_progress_report(
             else "live"
         ),
         "overall_scientific_progress": overall_scientific_progress,
+        "progress_dimensions": progress_dimensions,
         "delta_q_vector": delta_vector,
         "delta_details": delta_details,
         "counts": {
-            "claims_total": len(claims),
-            "claims_verified_or_supported": len(verified_or_supported),
-            "claims_expired": len(expired_claims),
-            "issues_resolved": len(resolved_issues),
-            "issues_open": len(open_issues),
-            "issues_critical_open": len(critical_open),
-            "receipts_pass": len(rcpt_pass),
-            "receipts_fail_or_expired": len(rcpt_fail_or_exp),
-            "human_judgments": len(human_judgments),
+            "claims_total": len(view["claims"]),
+            "claims_verified_or_supported": len(view["verified_or_supported"]),
+            "claims_expired": len(view["expired_claims"]),
+            "issues_resolved": len(view["resolved_issues"]),
+            "issues_open": len(view["open_issues"]),
+            "issues_critical_open": len(view["critical_open"]),
+            "receipts_pass": len(view["rcpt_pass"]),
+            "receipts_fail_or_expired": len(view["rcpt_fail_or_exp"]),
+            "human_judgments": len(view["human_judgments"]),
             "checkpoints_total": len(checkpoints),
         },
-        "alignment_status": alignment["alignment_status"],
-        "gate_state": gate["release_state"],
-        "gate_verdict": gate["verdict"],
+        "alignment_status": alignment_status,
+        "gate_state": view["gate_state"],
+        "gate_verdict": view["gate_verdict"],
         "bottleneck": bottleneck,
         "trajectory": trajectory,
         "boundary": (
-            "Non-compensatory 5-axis Delta Q requires a Scientific Checkpoint baseline; "
-            "static pre-existing evidence or prose edits never count as verified progress."
+            "Historical checkpoint pairs are evaluated purely from frozen snapshots; "
+            "progress separates Knowledge, Manuscript, and Release dimensions."
         ),
     }
     log_capability(store.home, "resovo_progress_report", "ok", detail=f"{project_id}:{overall_scientific_progress}")

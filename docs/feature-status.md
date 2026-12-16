@@ -1,4 +1,4 @@
-# Resovo Feature Status (`v1.1.0`)
+# Resovo Feature Status (`v1.1.1`)
 
 | Capability | Status | Evidence / Verification | Boundary |
 |---|---|---|---|
@@ -16,4 +16,4 @@
 | Primary-Source Reference Extraction (MD/TEX/TXT/PDF w/ macOS PDFKit & DOI Dedup) | Shipped | `tests/test_literature_and_lock.py`, `tests/test_v11_scientific_trust.py` | Crossref lookup is optional and offline-safe |
 | Portfolio Overview, Cross-Paper Overlap & Research Economics | Shipped | `tests/test_portfolio_economics_bench.py` | Covers registered artifacts and logged cost events |
 | 11-Tool Stdio MCP Server (`resovo-mcp`) & Wheel-Bundled Host Skills (`resovo skill`) | Shipped | `tests/test_episodes_and_mcp.py`, `resovo skill verify` | Host Agent supplies semantic reasoning |
-| 60-Task Scientific Benchmark (`RESOVO-BENCH-60`) & Six-Arm Study Pipeline | Harness & 60-Task Suite Shipped / Live Multi-Model Data Uncollected | `resovo bench --suite full` (60/60 PASS; 0.0 scientific critical FAR; 0 human misattribution) | Live multi-model A1/A2/B1/B2 blind human-scored trials remain uncollected |
+| L1 Kernel Contract Suite (`RESOVO-BENCH-60`) & Paired Six-Arm Statistics | L1 Contract Suite Shipped / L2–L3 Field Data In Progress | `resovo bench --suite full` (60/60 L1 contract tests PASS) | Verifies kernel invariants only — NOT proof of L2/L3 real-world scientific net gain |

@@ -232,7 +232,7 @@ def build_novelty_dossier(
         raw_status = str(provided.get("status", "UNCHECKED")).upper()
         cited_ev_ids = list(provided.get("evidence_ids", []))
 
-        # Validate cited primary literature IDs
+        # RES-210: Strict per-layer primary literature grounding (NO fallback to generic claim-linked refs!)
         verified_ev_ids: List[str] = []
         invalid_ev_ids: List[str] = []
         for eid in cited_ev_ids:
@@ -242,32 +242,36 @@ def build_novelty_dossier(
             else:
                 invalid_ev_ids.append(eid)
 
-        effective_verified = verified_ev_ids or sorted(verified_linked_ids)
-        grounded = bool(effective_verified) and not bool(invalid_ev_ids)
+        claimed_delta = str(provided.get("claimed_delta", "")).strip()
+        grounded = bool(verified_ev_ids) and not bool(invalid_ev_ids) and (bool(claimed_delta) or bool(provided.get("closest_prior_art")))
 
         if raw_status in ("CHECKED", "PASS", "NOVEL", "DEFENDED") and not grounded:
             effective_status = "UNCHECKED"
             grounding_note = (
-                f"Downgraded from {raw_status}: requires verified (PASS) literature_primary evidence "
-                f"(invalid_cited={invalid_ev_ids}, verified_linked={len(verified_linked_ids)})."
+                f"Downgraded from {raw_status}: layer '{layer}' requires its own explicit verified (PASS) "
+                f"literature_primary evidence_ids and delta/prior_art comparison (cited={cited_ev_ids}, invalid={invalid_ev_ids})."
             )
             ungrounded_layers.append(layer)
         else:
             effective_status = raw_status
-            grounding_note = "Grounded in verified primary literature." if effective_status != "UNCHECKED" else "Not yet checked."
+            grounding_note = (
+                "Grounded in layer-specific verified primary literature."
+                if effective_status != "UNCHECKED"
+                else "Not yet checked."
+            )
 
         layers[layer] = {
             "status": effective_status,
             "requested_status": raw_status,
             "grounded": grounded if raw_status != "UNCHECKED" else False,
             "grounding_note": grounding_note,
-            "verified_evidence_ids": effective_verified if raw_status != "UNCHECKED" else [],
+            "verified_evidence_ids": verified_ev_ids if raw_status != "UNCHECKED" else [],
             "closest_prior_art": provided.get("closest_prior_art", []),
-            "claimed_delta": provided.get("claimed_delta", ""),
+            "claimed_delta": claimed_delta,
             "overlap_risk": provided.get("overlap_risk", "UNKNOWN"),
         }
 
-    # 6-Attack Novelty Adversary checklist (§5.2)
+    # 6-Attack Novelty Adversary checklist (§5.2 / RES-210: per-attack explicit primary literature required)
     adversary: Dict[str, Dict[str, Any]] = {}
     vulnerable_attacks: List[str] = []
     survived_attacks = 0
@@ -283,9 +287,9 @@ def build_novelty_dossier(
             and evidence_map[eid].get("evidence_class") == "literature_primary"
             and evidence_map[eid].get("verification_status") == "PASS"
         ]
-        # Surviving an adversarial attack requires verified primary literature backing!
+        # Surviving an adversarial attack requires attack-specific verified primary literature!
         effective_outcome = outcome
-        if outcome == "SURVIVED" and not (ev_ids or verified_linked_ids):
+        if outcome == "SURVIVED" and not ev_ids:
             effective_outcome = "UNCHECKED"
         if effective_outcome == "SURVIVED":
             survived_attacks += 1

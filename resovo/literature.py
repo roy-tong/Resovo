@@ -187,6 +187,7 @@ def verify_reference_primary(
     updated = dict(ev)
     updated["verification_status"] = status
     updated["verification_method"] = method
+    updated["verification_authority"] = "HUMAN_ACCEPTED" if status == "PASS" else "INDEPENDENTLY_CHECKED"
     updated["independence"] = dict(updated.get("independence", {}))
     updated["independence"]["reviewer"] = reviewer
     if note:

@@ -53,8 +53,10 @@ def run_receipt(
     issue_ids: Optional[List[str]] = None,
     summary: str = "",
     episode_id: str = "",
+    require_episode: bool = False,
     scope: str = "reproducibility",
     lifecycle_scope: str = "active",
+    manuscript_id: str = "",
     implementation_independence: str = "same_codebase",
     data_independence: str = "declared_inputs",
 ) -> Dict[str, Any]:
@@ -63,20 +65,22 @@ def run_receipt(
     ws = Path(meta["workspace_root"]).resolve()
     run_cwd = (cwd or ws).resolve()
 
-    # RES-110: Enforce Episode permission & deduct experiment_runs budget BEFORE execution
-    if episode_id:
-        enforce_episode_guard(
-            store,
-            project_id,
-            episode_id,
-            action=f"run_receipt:{' '.join(command[:3])}",
-            required_permission="create_artifacts",
-            budget_key="experiment_runs",
-        )
+    # RES-207: Enforce Episode permission & atomic experiment_runs budget BEFORE execution
+    enforce_episode_guard(
+        store,
+        project_id,
+        episode_id or None,
+        action=f"run_receipt:{' '.join(command[:3])}",
+        required_permission="create_artifacts",
+        budget_key="experiment_runs",
+        require_episode=require_episode,
+    )
+    execution_scope = "episode_bounded" if episode_id else "unscoped_host_call"
 
-    # RES-107: Key input hashes by workspace-relative path AND auto-register input Artifacts
+    # RES-107 & RES-211: Key input hashes by workspace-relative path, auto-register, and detect missing inputs
     input_digests: Dict[str, str] = {}
     input_artifact_ids: List[str] = []
+    missing_inputs: List[str] = []
     for f in input_files or []:
         p = f.resolve()
         if p.is_file():
@@ -90,33 +94,43 @@ def run_receipt(
                 lifecycle_scope=lifecycle_scope,
             )
             input_artifact_ids.append(art["id"])
+        else:
+            missing_inputs.append(_rel_key(p, ws))
 
     t0 = time.monotonic()
     timed_out = False
-    try:
-        proc = subprocess.run(
-            command,
-            cwd=str(run_cwd),
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec,
-            check=False,
-        )
-        returncode = proc.returncode
-        stdout = proc.stdout
-        stderr = proc.stderr
-    except subprocess.TimeoutExpired as exc:
-        timed_out = True
-        returncode = -1
-        stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
-        stderr = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
+    if missing_inputs:
+        returncode = -2
+        stdout = ""
+        stderr = f"Missing declared input file(s): {missing_inputs}"
+    else:
+        try:
+            proc = subprocess.run(
+                command,
+                cwd=str(run_cwd),
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                check=False,
+            )
+            returncode = proc.returncode
+            stdout = proc.stdout
+            stderr = proc.stderr
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            returncode = -1
+            stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+            stderr = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
     duration_ms = int((time.monotonic() - t0) * 1000)
 
     output_digests: Dict[str, str] = {}
+    missing_outputs: List[str] = []
     for f in output_files or []:
         p = f.resolve()
         if p.is_file():
             output_digests[_rel_key(p, ws)], _ = sha256_file(p)
+        else:
+            missing_outputs.append(_rel_key(p, ws))
 
     ev_id = make_id("RCPT")
     receipts_dir = store.project_dir(project_id) / "receipts"
@@ -124,12 +138,23 @@ def run_receipt(
     log_file = receipts_dir / f"{ev_id}.log"
     log_body = (
         f"$ {' '.join(command)}\n"
-        f"exit_code={returncode} duration_ms={duration_ms} timed_out={timed_out}\n"
+        f"exit_code={returncode} duration_ms={duration_ms} timed_out={timed_out} "
+        f"missing_inputs={missing_inputs} missing_outputs={missing_outputs}\n"
         f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}\n"
     )
     log_file.write_text(log_body, encoding="utf-8")
 
-    ver_status = "PASS" if (returncode == 0 and not timed_out) else "FAIL"
+    # RES-211: Missing declared inputs or outputs MUST FAIL the receipt (never falsely PASS)
+    ver_status = (
+        "PASS"
+        if (returncode == 0 and not timed_out and not missing_inputs and not missing_outputs)
+        else "FAIL"
+    )
+    ver_auth = (
+        "INDEPENDENTLY_CHECKED"
+        if implementation_independence not in ("same_codebase", "unknown", "")
+        else "MACHINE_CHECKED"
+    )
     ev = Evidence(
         id=ev_id,
         project_id=project_id,
@@ -141,6 +166,8 @@ def run_receipt(
         verification_method="resovo_receipt_runner",
         verification_status=ver_status,
         verification_scope=scope,
+        verification_authority=ver_auth,
+        manuscript_id=manuscript_id,
         lifecycle_scope=lifecycle_scope,
         independence={
             "implementation": implementation_independence,
@@ -156,6 +183,7 @@ def run_receipt(
             "exit_code": returncode,
             "timed_out": timed_out,
             "duration_ms": duration_ms,
+            "execution_scope": execution_scope,
             "python_version": platform.python_version(),
             "platform": platform.system(),
             "stdout_sha256": _sha256_text(stdout),
@@ -164,6 +192,8 @@ def run_receipt(
             "stderr_tail": stderr[-800:],
             "input_digests": input_digests,
             "output_digests": output_digests,
+            "missing_inputs": missing_inputs,
+            "missing_outputs": missing_outputs,
             "input_artifact_ids": input_artifact_ids,
             "claim_ids": list(claim_ids or []),
             "issue_ids": list(issue_ids or []),

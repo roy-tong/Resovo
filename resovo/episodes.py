@@ -1,16 +1,19 @@
-"""Goal-Driven Research Episode Manager (V3.0 §14).
+"""Goal-Driven Research Episode Manager (V3.0 §14, V1.1.1 RES-207).
 
 Enforces autonomous execution boundaries:
 - Explicit goal, intent (discover / advance / challenge / deliver), and success conditions
-- Budget accounting (literature_searches, experiment_runs)
+- Atomic budget accounting (literature_searches, experiment_runs) including strict
+  zero-budget enforcement (budget=0 denies all calls instead of unlimited!)
 - Permission boundaries (approve_human_decision, modify_constitution, publish default False)
 - Resumable persistent state across sessions and host agents
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional
 
 from .capability_log import log_capability, utc_now_iso
+from .file_lock import file_lock
 from .schemas import ResearchEpisode, make_id
 from .store import ResearchStore
 
@@ -35,7 +38,6 @@ def start_episode(
         "publish": False,
     }
     if permissions:
-        # Guard hard safety boundaries: never allow AI episode to self-grant human approval
         for k, v in permissions.items():
             if k in ("approve_human_decision", "modify_constitution", "publish") and v:
                 raise PermissionError(
@@ -43,13 +45,20 @@ def start_episode(
                 )
             default_perms[k] = bool(v)
 
+    resolved_budget = (
+        dict(budget) if budget is not None else {"literature_searches": 20, "experiment_runs": 10}
+    )
+    for bk, bv in resolved_budget.items():
+        if int(bv) < 0:
+            raise ValueError(f"Episode budget for '{bk}' cannot be negative: {bv}")
+
     ep = ResearchEpisode(
         id=make_id("EP"),
         project_id=project_id,
         intent=intent,
         goal=goal,
         success_conditions=success_conditions or [],
-        budget=budget or {"literature_searches": 20, "experiment_runs": 10},
+        budget=resolved_budget,
         permissions=default_perms,
     )
     record = store.put_primitive("episode", ep.to_dict())
@@ -67,44 +76,49 @@ def record_episode_action(
     outcome: str = "ok",
     artifact_ids: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Append an action to an Episode and enforce budget limits."""
-    ep = store.get_primitive(project_id, "episode", episode_id)
-    if ep is None:
-        raise KeyError(f"Unknown episode: {episode_id}")
-    if ep["status"] not in ("ACTIVE", "PAUSED"):
-        raise ValueError(f"Episode {episode_id} is {ep['status']} and cannot accept new actions.")
-
-    updated = dict(ep)
-    usage = dict(updated.get("usage", {}))
-    budget = dict(updated.get("budget", {}))
-    if budget_key:
-        current = int(usage.get(budget_key, 0))
-        limit = int(budget.get(budget_key, 0))
-        if limit > 0 and current >= limit:
-            updated["status"] = "STOPPED"
-            updated["stop_reason"] = "budget_exhausted"
-            updated["updated_at"] = utc_now_iso()
-            store.put_primitive("episode", updated)
-            raise RuntimeError(
-                f"Episode {episode_id} budget exhausted for '{budget_key}' ({current}/{limit})."
+    """Atomically append an action to an Episode and enforce budget limits (including 0-budget; RES-207)."""
+    with file_lock(store.home / ".resovo-episode.lock"):
+        ep = store.get_primitive(project_id, "episode", episode_id)
+        if ep is None:
+            raise KeyError(f"Unknown episode: {episode_id}")
+        if ep["status"] not in ("ACTIVE", "PAUSED"):
+            raise ValueError(
+                f"Episode {episode_id} is {ep['status']} and cannot accept new actions."
             )
-        usage[budget_key] = current + 1
 
-    actions = list(updated.get("actions", []))
-    actions.append(
-        {
-            "at": utc_now_iso(),
-            "action": action,
-            "budget_key": budget_key or "",
-            "outcome": outcome,
-            "artifact_ids": artifact_ids or [],
-        }
-    )
-    updated["usage"] = usage
-    updated["actions"] = actions
-    updated["status"] = "ACTIVE"
-    updated["updated_at"] = utc_now_iso()
-    return store.put_primitive("episode", updated)
+        updated = dict(ep)
+        usage = dict(updated.get("usage", {}))
+        budget = dict(updated.get("budget", {}))
+        if budget_key:
+            current = int(usage.get(budget_key, 0))
+            if budget_key in budget:
+                limit = int(budget[budget_key])
+                # RES-207: limit == 0 MUST block immediately (never treat 0 as unlimited!)
+                if current >= limit:
+                    updated["status"] = "STOPPED"
+                    updated["stop_reason"] = "budget_exhausted"
+                    updated["updated_at"] = utc_now_iso()
+                    store.put_primitive("episode", updated)
+                    raise RuntimeError(
+                        f"Episode {episode_id} budget exhausted for '{budget_key}' ({current}/{limit})."
+                    )
+            usage[budget_key] = current + 1
+
+        actions = list(updated.get("actions", []))
+        actions.append(
+            {
+                "at": utc_now_iso(),
+                "action": action,
+                "budget_key": budget_key or "",
+                "outcome": outcome,
+                "artifact_ids": artifact_ids or [],
+            }
+        )
+        updated["usage"] = usage
+        updated["actions"] = actions
+        updated["status"] = "ACTIVE"
+        updated["updated_at"] = utc_now_iso()
+        return store.put_primitive("episode", updated)
 
 
 def enforce_episode_guard(
@@ -116,46 +130,83 @@ def enforce_episode_guard(
     required_permission: Optional[str] = None,
     budget_key: Optional[str] = None,
     artifact_ids: Optional[List[str]] = None,
+    require_episode: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Enforce Episode permissions and budget across execution entry points (RES-110).
+    """Enforce Episode permissions and atomic budget across execution entry points (RES-207).
 
-    When ``episode_id`` is provided, verifies the Episode is ACTIVE/PAUSED,
-    checks ``required_permission``, and atomically records & deducts ``budget_key``.
-    Returns the updated episode dict, or ``None`` if no ``episode_id`` was supplied.
+    When ``require_episode=True`` (or ``RESOVO_REQUIRE_EPISODE=1``), calls
+    without an ``episode_id`` are rejected with ``PermissionError``.
     """
-    if not episode_id:
-        return None
-    ep = store.get_primitive(project_id, "episode", episode_id)
-    if ep is None:
-        raise KeyError(f"Unknown episode: {episode_id}")
-    if ep.get("status") not in ("ACTIVE", "PAUSED"):
-        raise PermissionError(
-            f"Episode {episode_id} is '{ep.get('status')}' (stop_reason='{ep.get('stop_reason', '')}') "
-            "and cannot execute new actions."
-        )
-    if required_permission:
-        perms = ep.get("permissions", {}) or {}
-        if not perms.get(required_permission, False):
-            store._append_event(
-                project_id,
-                "episode_permission_denied",
-                {
-                    "episode_id": episode_id,
-                    "action": action,
-                    "required_permission": required_permission,
-                },
-            )
-            raise PermissionError(
-                f"Episode {episode_id} lacks required permission '{required_permission}' for action '{action}'."
-            )
-    return record_episode_action(
-        store,
-        project_id,
-        episode_id,
-        action,
-        budget_key=budget_key,
-        artifact_ids=artifact_ids,
+    strict = require_episode or os.environ.get("RESOVO_REQUIRE_EPISODE", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
     )
+    if not episode_id:
+        if strict:
+            raise PermissionError(
+                f"Episode contract required for '{action}': provide an active episode_id "
+                "(RESOVO_REQUIRE_EPISODE is enabled)."
+            )
+        return None
+    with file_lock(store.home / ".resovo-episode.lock"):
+        ep = store.get_primitive(project_id, "episode", episode_id)
+        if ep is None:
+            raise KeyError(f"Unknown episode: {episode_id}")
+        if ep.get("status") not in ("ACTIVE", "PAUSED"):
+            raise PermissionError(
+                f"Episode {episode_id} is '{ep.get('status')}' (stop_reason='{ep.get('stop_reason', '')}') "
+                "and cannot execute new actions."
+            )
+        if required_permission:
+            perms = ep.get("permissions", {}) or {}
+            if not perms.get(required_permission, False):
+                store._append_event(
+                    project_id,
+                    "episode_permission_denied",
+                    {
+                        "episode_id": episode_id,
+                        "action": action,
+                        "required_permission": required_permission,
+                    },
+                )
+                raise PermissionError(
+                    f"Episode {episode_id} lacks required permission '{required_permission}' for action '{action}'."
+                )
+
+        # Inline atomic budget deduction while holding .resovo-episode.lock
+        updated = dict(ep)
+        usage = dict(updated.get("usage", {}))
+        budget = dict(updated.get("budget", {}))
+        if budget_key:
+            current = int(usage.get(budget_key, 0))
+            if budget_key in budget:
+                limit = int(budget[budget_key])
+                if current >= limit:
+                    updated["status"] = "STOPPED"
+                    updated["stop_reason"] = "budget_exhausted"
+                    updated["updated_at"] = utc_now_iso()
+                    store.put_primitive("episode", updated)
+                    raise RuntimeError(
+                        f"Episode {episode_id} budget exhausted for '{budget_key}' ({current}/{limit})."
+                    )
+            usage[budget_key] = current + 1
+
+        actions = list(updated.get("actions", []))
+        actions.append(
+            {
+                "at": utc_now_iso(),
+                "action": action,
+                "budget_key": budget_key or "",
+                "outcome": "ok",
+                "artifact_ids": artifact_ids or [],
+            }
+        )
+        updated["usage"] = usage
+        updated["actions"] = actions
+        updated["status"] = "ACTIVE"
+        updated["updated_at"] = utc_now_iso()
+        return store.put_primitive("episode", updated)
 
 
 def finish_episode(
@@ -166,13 +217,14 @@ def finish_episode(
     status: str = "COMPLETED",
     stop_reason: str = "sufficient_evidence",
 ) -> Dict[str, Any]:
-    ep = store.get_primitive(project_id, "episode", episode_id)
-    if ep is None:
-        raise KeyError(f"Unknown episode: {episode_id}")
-    if status not in ("PAUSED", "COMPLETED", "STOPPED", "FAILED"):
-        raise ValueError(f"Invalid finish status: {status}")
-    updated = dict(ep)
-    updated["status"] = status
-    updated["stop_reason"] = stop_reason
-    updated["updated_at"] = utc_now_iso()
-    return store.put_primitive("episode", updated)
+    with file_lock(store.home / ".resovo-episode.lock"):
+        ep = store.get_primitive(project_id, "episode", episode_id)
+        if ep is None:
+            raise KeyError(f"Unknown episode: {episode_id}")
+        if status not in ("PAUSED", "COMPLETED", "STOPPED", "FAILED"):
+            raise ValueError(f"Invalid finish status: {status}")
+        updated = dict(ep)
+        updated["status"] = status
+        updated["stop_reason"] = stop_reason
+        updated["updated_at"] = utc_now_iso()
+        return store.put_primitive("episode", updated)

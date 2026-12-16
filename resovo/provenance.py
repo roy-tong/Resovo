@@ -54,11 +54,13 @@ def record_contribution_step(
     contribution_kind: str,
     summary: str,
     target_ids: Optional[List[str]] = None,
+    source_evidence_ids: Optional[List[str]] = None,
+    artifact_refs: Optional[List[str]] = None,
     rationale: str = "",
     human_contribution_level: str = "N/A",
     confirmation_channel: str = "cli_confirmed",
 ) -> Dict[str, Any]:
-    """Record a chronological human-or-AI research contribution step in the provenance ledger."""
+    """Record a chronological human-or-AI research contribution step bound to real objects (RES-212)."""
     if contribution_kind not in CONTRIBUTION_KINDS:
         raise ValueError(
             f"Invalid contribution_kind '{contribution_kind}'. Choose from {CONTRIBUTION_KINDS}."
@@ -72,7 +74,34 @@ def record_contribution_step(
     if contributor_type == "HUMAN_SIGNED" and level == "N/A":
         level = "H3" if contribution_kind in SUBSTANTIVE_ORIGINAL_KINDS else "H2"
 
+    # RES-212: Validate bound source evidence & artifact references exist in project
+    ev_map = store.get_latest_map(project_id, "evidence")
+    art_map = store.get_latest_map(project_id, "artifact")
+    claim_map = store.get_latest_map(project_id, "claim")
+    bound_ev_ids = list(source_evidence_ids or [])
+    bound_art_ids = list(artifact_refs or [])
+    for eid in bound_ev_ids:
+        if eid not in ev_map:
+            raise KeyError(f"Unknown source_evidence_id for contribution provenance: {eid}")
+    artifact_hashes: List[str] = []
+    for aid in bound_art_ids:
+        if aid not in art_map:
+            raise KeyError(f"Unknown artifact_ref for contribution provenance: {aid}")
+        artifact_hashes.append(art_map[aid]["sha256"])
+
     targets = list(target_ids or [])
+    target_versions: Dict[str, Any] = {
+        "contribution_kind": contribution_kind,
+        "source_evidence_ids": bound_ev_ids,
+        "artifact_refs": bound_art_ids,
+    }
+    for tid in targets:
+        if tid in claim_map:
+            target_versions[tid] = int(claim_map[tid].get("version", 1))
+        elif tid in art_map:
+            target_versions[tid] = {"version": int(art_map[tid].get("version", 1)), "sha256": art_map[tid]["sha256"]}
+            artifact_hashes.append(art_map[tid]["sha256"])
+
     j = Judgment(
         id=make_id("CTR"),
         project_id=project_id,
@@ -81,8 +110,9 @@ def record_contribution_step(
         decision_type="contribution_attestation",
         summary=f"[{contribution_kind}] {summary}",
         rationale=rationale or f"contribution_kind={contribution_kind}",
-        target_ids=targets,
-        target_versions={"contribution_kind": contribution_kind},
+        target_ids=list(dict.fromkeys(targets + bound_ev_ids + bound_art_ids)),
+        target_versions=target_versions,
+        artifact_hashes=list(dict.fromkeys(artifact_hashes)),
         outcome="APPROVED" if contributor_type == "HUMAN_SIGNED" else "RECORDED",
         human_contribution_level=level,
         confirmation_channel=confirmation_channel,

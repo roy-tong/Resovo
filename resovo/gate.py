@@ -119,11 +119,13 @@ def _compute_active_closure(
     links: List[Dict[str, Any]],
     manuscript_ids: Optional[List[str]] = None,
 ) -> Tuple[Set[str], Set[str], Set[str]]:
-    """Compute dependency closure of target manuscripts and active claims (RES-108 / RES-112).
+    """Compute dependency closure of target manuscripts and active claims (RES-108 / RES-112 / RES-206).
 
-    Returns ``(closure_artifact_ids, closure_claim_ids, closure_evidence_ids)``.
-    Exploratory, superseded, and rejected_history nodes are excluded unless an
-    active manuscript or active claim explicitly depends on them.
+    When ``manuscript_ids`` is explicitly supplied, builds a STRICT paper-level
+    closure: only the requested manuscripts, claims explicitly bound to them
+    (via ``manuscript_id``, ``manuscript_anchor``, or direct Link), and their
+    transitive dependency closure are included — preventing cross-paper
+    pollution from unrelated active claims/evidence in the same project.
     """
     art_map = {a["id"]: a for a in artifacts}
     claim_map = {c["id"]: c for c in claims}
@@ -131,26 +133,63 @@ def _compute_active_closure(
 
     # Dependency edges from dependent -> dependency
     outgoing: Dict[str, List[str]] = {}
+    undirected_manuscript_links: Dict[str, Set[str]] = {}
     for lk in links:
         if lk["relation"] in ("depends_on", "computed_from", "verified_against", "supported_by"):
             outgoing.setdefault(lk["source_id"], []).append(lk["target_id"])
+            undirected_manuscript_links.setdefault(lk["source_id"], set()).add(lk["target_id"])
+            undirected_manuscript_links.setdefault(lk["target_id"], set()).add(lk["source_id"])
 
-    seed_artifacts: Set[str] = set()
     if manuscript_ids:
-        for mid in manuscript_ids:
-            if mid in art_map:
-                seed_artifacts.add(mid)
-    else:
-        for a in artifacts:
-            if a.get("lifecycle_scope", "active") == "active":
-                seed_artifacts.add(a["id"])
+        seed_artifacts: Set[str] = {mid for mid in manuscript_ids if mid in art_map}
+        target_rel_paths = {art_map[mid].get("rel_path", "") for mid in seed_artifacts}
+        target_dirs = {Path(rp).parent.as_posix() for rp in target_rel_paths if rp}
 
-    seed_claims: Set[str] = {
-        c["id"] for c in claims if c.get("lifecycle_scope", "active") == "active"
-    }
-    seed_evidence: Set[str] = {
-        e["id"] for e in evidence if e.get("lifecycle_scope", "active") == "active"
-    }
+        # Include directly linked companion artifacts (disclosure/cover_letter/title_page/signoff_csv)
+        for mid in list(seed_artifacts):
+            for nbr in undirected_manuscript_links.get(mid, set()):
+                if nbr in art_map and art_map[nbr].get("lifecycle_scope", "active") == "active":
+                    seed_artifacts.add(nbr)
+        # Include co-located companion artifacts in the same paper folder (only if non-manuscript)
+        for aid, art in art_map.items():
+            if art.get("lifecycle_scope", "active") != "active":
+                continue
+            if art.get("role") in ("disclosure", "cover_letter", "title_page", "signoff_csv"):
+                art_dir = Path(art.get("rel_path", "")).parent.as_posix()
+                if art_dir in target_dirs and art_dir != ".":
+                    seed_artifacts.add(aid)
+
+        # Paper-level Claim Manifest: ONLY claims bound to the target manuscript(s)
+        seed_claims: Set[str] = set()
+        for cid, c in claim_map.items():
+            if c.get("lifecycle_scope", "active") != "active":
+                continue
+            bound_mid = c.get("manuscript_id", "")
+            anchor = c.get("manuscript_anchor", "")
+            direct_ms_link = bool(undirected_manuscript_links.get(cid, set()) & seed_artifacts)
+            if (bound_mid and bound_mid in seed_artifacts) or (anchor and anchor in target_rel_paths) or direct_ms_link:
+                seed_claims.add(cid)
+
+        # Evidence directly bound to the target manuscript(s)
+        seed_evidence: Set[str] = {
+            eid
+            for eid, e in ev_map.items()
+            if e.get("lifecycle_scope", "active") == "active"
+            and (
+                (e.get("manuscript_id", "") in seed_artifacts)
+                or bool(undirected_manuscript_links.get(eid, set()) & seed_artifacts)
+            )
+        }
+    else:
+        seed_artifacts = {
+            a["id"] for a in artifacts if a.get("lifecycle_scope", "active") == "active"
+        }
+        seed_claims = {
+            c["id"] for c in claims if c.get("lifecycle_scope", "active") == "active"
+        }
+        seed_evidence = {
+            e["id"] for e in evidence if e.get("lifecycle_scope", "active") == "active"
+        }
 
     visited: Set[str] = set(seed_artifacts) | set(seed_claims) | set(seed_evidence)
     queue: deque[str] = deque(visited)
@@ -380,15 +419,43 @@ def evaluate_gate(
             f"All {len(signoff_csv_arts)} adjudication CSV(s) fully signed.",
         )
 
-    # --- L4: Release Integrity (Over-claiming, AI Disclosure, Strict SHA-256 + Version Author Signoff) ---
+    # --- L4: Release Integrity (Over-claiming, AI Disclosure, Strict SHA-256 + Full Claim Coverage Signoff) ---
     human_deriv_judgments = [
         j
         for j in all_judgments
-        if j.get("actor_type") in ("HUMAN_SIGNED", "EXTERNAL_REVIEWED")
+        if (
+            (
+                j.get("actor_type") == "HUMAN_SIGNED"
+                and j.get("confirmation_channel") != "mcp_agent"
+            )
+            or (
+                j.get("actor_type") == "EXTERNAL_REVIEWED"
+                and bool(str(j.get("source_ref", "")).strip() or str(j.get("rationale", "")).strip())
+            )
+        )
         and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
-        and j.get("confirmation_channel") != "mcp_agent"
         and j.get("decision_type") in ("claim_verification", "author_defense")
     ]
+    # RES-205: Whole-manuscript derivation over-claims require covering ALL active theorem/assumption claims
+    # (or explicit coverage of the manuscript SHA-256), never a single unrelated claim_verification!
+    theorem_like_ids = {
+        c["id"] for c in claims if c.get("claim_type") in ("theorem", "assumption")
+    }
+    covered_deriv_targets: Set[str] = set()
+    for j in human_deriv_judgments:
+        covered_deriv_targets.update(j.get("target_ids", []))
+        covered_deriv_targets.update(j.get("artifact_hashes", []))
+    current_ms_hashes_for_deriv = {a["sha256"] for a in manuscript_arts}
+
+    def _derivation_overclaim_covered(art_sha: str) -> bool:
+        if not human_deriv_judgments:
+            return False
+        if art_sha and art_sha in covered_deriv_targets:
+            return True
+        if theorem_like_ids:
+            return theorem_like_ids.issubset(covered_deriv_targets)
+        return True
+
     overclaim_hits: List[str] = []
     unreadable_docs: List[str] = []
     has_ai_disclosure = False
@@ -409,8 +476,10 @@ def evaluate_gate(
             continue
         for pat in OVERCLAIM_DERIVATION_PATTERNS:
             m = pat.search(text)
-            if m and not human_deriv_judgments:
-                overclaim_hits.append(f"{art['rel_path']}: '{m.group(0)}'")
+            if m and not _derivation_overclaim_covered(art.get("sha256", "")):
+                uncovered = sorted(theorem_like_ids - covered_deriv_targets)
+                extra = f" (uncovered theorem/assumption claims={uncovered})" if uncovered else ""
+                overclaim_hits.append(f"{art['rel_path']}: '{m.group(0)}'{extra}")
         for pat in AI_DISCLOSURE_PATTERNS:
             if pat.search(text):
                 has_ai_disclosure = True
@@ -507,13 +576,20 @@ def evaluate_gate(
             )
             continue
 
-        # Verify signed claim versions match current active claim versions
+        # RES-204: Verify EVERY active/closure claim is covered AND matches its signed version!
         signed_versions = sj.get("target_versions", {}) or {}
         version_mismatch: List[str] = []
-        for cid, signed_v in signed_versions.items():
-            if cid in active_claim_versions and isinstance(signed_v, int):
-                if active_claim_versions[cid] != signed_v:
-                    version_mismatch.append(f"{cid} (signed v{signed_v} != current v{active_claim_versions[cid]})")
+        unsigned_claims: List[str] = []
+        for cid, cur_v in active_claim_versions.items():
+            if cid not in signed_versions:
+                unsigned_claims.append(cid)
+            elif isinstance(signed_versions[cid], int) and signed_versions[cid] != cur_v:
+                version_mismatch.append(f"{cid} (signed v{signed_versions[cid]} != current v{cur_v})")
+        if unsigned_claims:
+            stale_signoff_reason = (
+                f"Signoff {sj['id']} does not cover all active closure claims: missing={sorted(unsigned_claims)}."
+            )
+            continue
         if version_mismatch:
             stale_signoff_reason = (
                 f"Signoff {sj['id']} expired because signed claim version(s) changed: {', '.join(version_mismatch)}."
@@ -595,6 +671,12 @@ def evaluate_gate(
             "issues_evaluated": len(active_issues),
         },
         "excluded_history_counts": excluded_history,
+        "signoff_trust_boundary": (
+            f"channel={matching_signoff.get('confirmation_channel')} "
+            f"(collaborative local boundary; approval_receipt={matching_signoff.get('approval_receipt_sha256', '')[:16] or 'legacy'})"
+            if matching_signoff is not None
+            else "no_active_matching_signoff"
+        ),
         "boundary": "L1/L2 are automated within declared capture boundary over active paper closure; L3/L4 require independent scientific & human accountability.",
     }
     log_capability(
