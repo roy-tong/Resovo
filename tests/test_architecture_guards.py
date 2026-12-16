@@ -28,9 +28,12 @@ SIBLING_PRODUCTS = ("askovo", "growovo", "verovo", "folovo", "vidovo")
 
 class TestArchitectureGuards(unittest.TestCase):
     def test_zero_private_paths(self) -> None:
+        skip_dirs = {".git", ".venv", "build", "dist", "__pycache__"}
         for ext in ("*.py", "*.md", "*.toml", "*.txt"):
             for path in REPO_ROOT.rglob(ext):
-                if ".git" in path.parts or "tests" in path.parts and path.name == "test_architecture_guards.py":
+                if any(part in skip_dirs or part.endswith(".egg-info") for part in path.parts):
+                    continue
+                if "tests" in path.parts and path.name == "test_architecture_guards.py":
                     continue
                 text = path.read_text(encoding="utf-8", errors="replace")
                 for tok in FORBIDDEN_PATH_TOKENS:

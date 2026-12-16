@@ -30,6 +30,9 @@ def file_lock(lock_path: Path) -> Iterator[None]:
         if _fcntl is not None:
             _fcntl.flock(fd, _fcntl.LOCK_EX)
         elif _msvcrt is not None:  # pragma: no cover - Windows
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"0")
+            os.lseek(fd, 0, os.SEEK_SET)
             _msvcrt.locking(fd, _msvcrt.LK_LOCK, 1)
         yield
     finally:
@@ -37,6 +40,7 @@ def file_lock(lock_path: Path) -> Iterator[None]:
             if _fcntl is not None:
                 _fcntl.flock(fd, _fcntl.LOCK_UN)
             elif _msvcrt is not None:  # pragma: no cover - Windows
+                os.lseek(fd, 0, os.SEEK_SET)
                 _msvcrt.locking(fd, _msvcrt.LK_UNLCK, 1)
         finally:
             os.close(fd)
