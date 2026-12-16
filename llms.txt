@@ -1,11 +1,11 @@
 # Resovo
 
-> OVO Lab personal research lab powered by AI agents (`v0.1.0`, early preview).
+> OVO Lab personal research lab powered by AI agents (`v1.0.0`).
 > Host-First, Local-First thin deterministic research kernel + Agentic Research Skills.
 
 ## Entrypoints
-- CLI: `resovo` (`resovo.cli:main`) — `init`, `import`, `status`, `inbox`, `rebuild`, `record`, `receipt`, `sync`, `diff`, `gate`, `export`, `episode`
-- MCP: `resovo-mcp` (`resovo.mcp:main`) — 8 stdio JSON-RPC 2.0 tools
+- CLI: `resovo` (`resovo.cli:main`) — `init`, `import`, `status`, `inbox`, `rebuild`, `record`, `receipt`, `sync`, `diff`, `gate`, `export`, `episode`, `discover`, `progress`, `align`, `references`, `portfolio`, `economics`, `bench`
+- MCP: `resovo-mcp` (`resovo.mcp:main`) — 11 stdio JSON-RPC 2.0 tools
 - Skill: `skills/resovo/SKILL.md` — 4 intents (`Discover`, `Advance`, `Challenge`, `Deliver`) + internal `author-defense` protocol
 
 ## Schemas

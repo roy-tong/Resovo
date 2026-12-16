@@ -62,8 +62,8 @@ class TestEpisodesAndMCP(unittest.TestCase):
         self.assertEqual(init["result"]["serverInfo"]["name"], "resovo-mcp")
 
         listed = handle_rpc(self.store, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        self.assertEqual(len(listed["result"]["tools"]), 8)
-        self.assertEqual(len(MCP_TOOLS), 8)
+        self.assertEqual(len(listed["result"]["tools"]), 11)
+        self.assertEqual(len(MCP_TOOLS), 11)
 
         # Call resovo_record + resovo_status + resovo_receipt_run + resovo_gate via MCP
         rec = handle_rpc(

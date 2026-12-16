@@ -6,7 +6,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **当前状态：** Early Preview（`v0.1.0`，OVO Lab 创始人自用主力工具）。尚未完成跨研究者公开对照实验，不将 Resovo 闸门通过等同于外部同行评审或发表保证。
+> **当前状态：** `v1.0.0`（OVO Lab 创始人自用主力工具）。确定性内核、11 工具 MCP 服务、宿主 Skills、科研组合/经济度量模块与离线回归评测已全量交付并验证；跨模型真实对照实验数据尚未采集，不将 Resovo 闸门通过等同于外部同行评审或发表保证。
 
 ---
 
@@ -26,7 +26,8 @@ Resovo 采用 **极薄确定性内核（Python 3.9+ 零外部依赖，本地 JSO
 - **7 个类型化原子原语**：`Constitution`、`Artifact`、`Claim`、`Evidence`、`Link`、`Issue`、`Judgment`（另配 `ResearchEpisode` 及 OVO 族级 `ovo.capability-usage/1`、`resovo.cost-event/1`）。
 - **4 项确定性内核服务**：版本状态与被动扫盘（`resovo sync`）、类型化依赖失效传播、L2 实跑回执（`resovo receipt run`）、L1–L4 分级交付闸门（`draft / research_accepted / review_ready / submission_ready`）。
 - **4 种自然语言研究意图**（`skills/resovo/`）：`Discover`、`Advance`、`Challenge`、`Deliver`，内置闭卷 `author-defense` 协议。
-- **8 工具 MCP 服务**：`resovo-mcp`（stdio JSON-RPC 2.0，零外部依赖）。
+- **发现、进步、组合与科研经济学**：8 维科研机会筛选、7 层原创性证据档案、宪章偏移检测与 5 维非补偿科学进步报告、参考文献自动抽取与原文核验账本、跨论文重复/数据泄漏检测、科研成本与价值双账本，以及内置回归评测（`resovo bench`）。
+- **11 工具 MCP 服务**：`resovo-mcp`（stdio JSON-RPC 2.0，零外部依赖）。
 - **OVO 家族协同**：导出 10 项 `Research Integrity Bundle` 与带成立条件和边界约束的 `resovo.scientific-fact-pack/1` 供 Folovo 消费。
 
 ## 快速上手

@@ -6,7 +6,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Status:** Early Preview (`v0.1.0`, OVO Lab Founder Self-Use Track). Not yet verified on external multi-researcher field trials; do not cite Resovo gate passes as substitutes for human peer review.
+> **Status:** `v1.0.0` (OVO Lab Founder Self-Use Track). Core kernel, 11-tool MCP server, host skills, portfolio/economics modules, and deterministic regression bench are shipped and verified; multi-model field trials remain uncollected, and Resovo gate passes do not substitute for human peer review.
 
 ---
 
@@ -26,7 +26,8 @@ Resovo pairs a **thin deterministic Research Kernel** (Python 3.9+ stdlib, local
 - **7 Typed Primitives**: `Constitution`, `Artifact`, `Claim`, `Evidence`, `Link`, `Issue`, `Judgment` (+ `ResearchEpisode` and OVO Family `ovo.capability-usage/1` & `resovo.cost-event/1`).
 - **4 Kernel Services**: Versioned State & Passive Sync (`resovo sync`), Typed Dependency Invalidation, L2 Execution Receipts (`resovo receipt run`), and L1–L4 Graded Release Gate (`draft / research_accepted / review_ready / submission_ready`).
 - **4 Top-Level Natural-Language Intents** (`skills/resovo/`): `Discover`, `Advance`, `Challenge`, `Deliver` + internal closed-book `author-defense` protocol.
-- **8-Tool MCP Server**: `resovo-mcp` (stdio JSON-RPC 2.0, zero external dependencies).
+- **Discovery, Progress, Portfolio & Economics**: 8-dimension opportunity screening, 7-layer Novelty Dossier, Constitution alignment & 5-axis Scientific Progress Report, primary-source reference extraction, cross-paper overlap detection, Research Economics ledger, and built-in regression bench (`resovo bench`).
+- **11-Tool MCP Server**: `resovo-mcp` (stdio JSON-RPC 2.0, zero external dependencies).
 - **OVO Family Interop**: Exports 10-item `Research Integrity Bundle` and `resovo.scientific-fact-pack/1` (with mandatory `scope`, `conditions`, `evidence_classes`, and `limitations`) for downstream communication tools such as Folovo.
 
 ## Quickstart

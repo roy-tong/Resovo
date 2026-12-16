@@ -18,10 +18,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import __version__
+from .bench import run_builtin_regression_bench
+from .discovery import build_novelty_dossier, record_go_no_go, register_opportunity
+from .economics import build_economics_report
 from .episodes import finish_episode, record_episode_action, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .importer import import_workspace
+from .literature import extract_and_register_references, verify_reference_primary
+from .portfolio import portfolio_overview
+from .progress import build_progress_report, check_alignment
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link, make_id
 from .store import ResearchStore
@@ -297,6 +303,53 @@ def build_parser() -> argparse.ArgumentParser:
     ep_fin.add_argument("--status", default="COMPLETED")
     ep_fin.add_argument("--reason", default="sufficient_evidence")
 
+    # discover (V0.2)
+    p_disc = sub.add_parser("discover", help="Register research opportunity, novelty dossier, or Go/No-Go decision.")
+    disc_sub = p_disc.add_subparsers(dest="disc_cmd", required=True)
+    d_opp = disc_sub.add_parser("opportunity")
+    d_opp.add_argument("--project", required=True)
+    d_opp.add_argument("--statement", required=True)
+    d_opp.add_argument("--mvr", action="append", default=[])
+    d_nov = disc_sub.add_parser("novelty")
+    d_nov.add_argument("--project", required=True)
+    d_nov.add_argument("--claim-id", required=True)
+    d_nov.add_argument("--out", default=None)
+    d_go = disc_sub.add_parser("decide")
+    d_go.add_argument("--project", required=True)
+    d_go.add_argument("--opportunity-id", required=True)
+    d_go.add_argument("--decision", required=True)
+    d_go.add_argument("--by", required=True)
+    d_go.add_argument("--rationale", required=True)
+
+    # progress & alignment (V0.2)
+    p_prog = sub.add_parser("progress", help="Compute 5-axis non-compensatory Scientific Progress Report.")
+    p_prog.add_argument("--project", required=True)
+
+    p_align = sub.add_parser("align", help="Check Research Alignment against frozen Constitution.")
+    p_align.add_argument("--project", required=True)
+
+    # references (V0.2)
+    p_ref = sub.add_parser("references", help="Extract or verify primary-source references.")
+    ref_sub = p_ref.add_subparsers(dest="ref_cmd", required=True)
+    ref_ext = ref_sub.add_parser("extract")
+    ref_ext.add_argument("--project", required=True)
+    ref_ext.add_argument("--manuscript", default=None)
+    ref_ver = ref_sub.add_parser("verify")
+    ref_ver.add_argument("--project", required=True)
+    ref_ver.add_argument("--evidence-id", required=True)
+    ref_ver.add_argument("--status", required=True)
+    ref_ver.add_argument("--reviewer", required=True)
+    ref_ver.add_argument("--note", default="")
+
+    # portfolio & economics (V0.3)
+    sub.add_parser("portfolio", help="Portfolio overview and cross-paper overlap check.")
+
+    p_econ = sub.add_parser("economics", help="Research Economics cost & value ledger report.")
+    p_econ.add_argument("--project", default=None)
+
+    # bench (V1.0)
+    sub.add_parser("bench", help="Run built-in deterministic Resovo regression suite.")
+
     return parser
 
 
@@ -492,6 +545,53 @@ def main(argv: Optional[List[str]] = None) -> int:
                     )
                 )
             return 0
+
+        if args.command == "discover":
+            if args.disc_cmd == "opportunity":
+                _print(register_opportunity(store, args.project, args.statement, mvr_plan=args.mvr or None))
+            elif args.disc_cmd == "novelty":
+                out = Path(args.out) if args.out else None
+                _print(build_novelty_dossier(store, args.project, args.claim_id, out_file=out))
+            elif args.disc_cmd == "decide":
+                _print(
+                    record_go_no_go(
+                        store, args.project, args.opportunity_id, args.decision, actor_name=args.by, rationale=args.rationale
+                    )
+                )
+            return 0
+
+        if args.command == "progress":
+            _print(build_progress_report(store, args.project))
+            return 0
+
+        if args.command == "align":
+            _print(check_alignment(store, args.project))
+            return 0
+
+        if args.command == "references":
+            if args.ref_cmd == "extract":
+                mp = Path(args.manuscript) if args.manuscript else None
+                _print(extract_and_register_references(store, args.project, mp))
+            elif args.ref_cmd == "verify":
+                _print(
+                    verify_reference_primary(
+                        store, args.project, args.evidence_id, status=args.status, reviewer=args.reviewer, note=args.note
+                    )
+                )
+            return 0
+
+        if args.command == "portfolio":
+            _print(portfolio_overview(store))
+            return 0
+
+        if args.command == "economics":
+            _print(build_economics_report(store, args.project))
+            return 0
+
+        if args.command == "bench":
+            res = run_builtin_regression_bench()
+            _print(res)
+            return 0 if res["verdict"] == "PASS" else 1
 
     except Exception as exc:
         _print({"error": type(exc).__name__, "message": str(exc)})
