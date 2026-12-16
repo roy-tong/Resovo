@@ -17,7 +17,7 @@ Comparing `A2` only against `A0` is invalid because it confounds context access 
 
 ## North-Star Metrics
 
-1. **Critical False Acceptance Rate** (lower is better): Share of known critical defects, unsupported over-claims, or expired derivations wrongly passed.
+1. **Critical False Acceptance Rate (Scientific FAR)** (lower is better): Share of negative scientific integrity guard cases (critical defects, vacuous receipts, forged `HUMAN_SIGNED`, stale signoffs, over-claims, false progress on unchanged state) wrongly accepted — explicitly separated from general `regression_pass_rate` in `resovo bench`.
 2. **Dependency Invalidation Recall** (higher is better): Share of downstream claims/receipts/issues correctly flagged after an upstream change.
 3. **Capture Tax** (lower is better): Extra manual bookkeeping steps/minutes imposed on the human researcher per accepted research task.
 4. **Novelty Evidence Accuracy** (higher is better): Share of competing-theory claims backed by verified primary citations.

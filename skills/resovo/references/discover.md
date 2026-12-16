@@ -1,19 +1,18 @@
-# Resovo Intent: Discover (Research Opportunity & Novelty)
+# Resovo Skill Protocol: Discover (Active Scientific Problem Discovery)
 
-**Goal:** Prevent wasting months on derivative, unfeasible, or non-novel ideas. Challenge candidate opportunities *before* writing full manuscripts.
+Load this protocol when the user asks whether an idea is worth pursuing, wants to turn an empirical anomaly into a publishable research question, or needs a Minimum Viable Research (MVR) falsification plan.
 
-## Execution Loop
+## Core Shift: From Passive Idea Grading to Active Problem Discovery
 
-1. **Read current portfolio & constitution**: Run `resovo status` and inspect existing projects' `constitution.yaml` to avoid portfolio overlap and check `Researcher Advantage`.
-2. **Record the raw observation**: Register a `Claim(claim_type="observation", origin_actor="HUMAN_SIGNED" or "AI_PROPOSED")` with source context.
-3. **Run 7-Layer Novelty Challenge** (use available web/literature search tools — never fabricate citations or DOIs):
-   - **N1 Concept**: Is this merely renaming an existing construct?
-   - **N2 Question**: Has the core question already been asked?
-   - **N3 Mechanism**: Does an equivalent theoretical or algorithmic mechanism already exist?
-   - **N4 Method**: Is the model/estimator mathematically isomorphic to prior work?
-   - **N5 Result**: Are the main theorems/findings already known?
-   - **N6 Boundary**: What genuinely new boundary condition changes the classical answer?
-   - **N7 Evidence**: What independent empirical or constructive evidence is feasible?
-4. **Register competing literature**: Store closest prior papers as `Evidence(evidence_class="literature_primary")` and record concrete overlaps as `Issue(issue_type="novelty_challenge")`.
-5. **Design a Minimum Viable Research (MVR) test**: Define the smallest falsifiable experiment, counterexample search, or analytical check that could kill the idea cheaply. Run it via `resovo receipt run` if computational.
-6. **Escalate Go / No-Go Decision**: Present closest prior art, genuine delta, remaining unknowns, and a concrete recommendation (`Proceed`, `Narrow`, `Merge`, `Pause`, or `Stop`) for the human researcher to record a `Judgment(decision_type="go_no_go")`.
+Do **not** merely grade whatever title the user hands you. Drive a five-step scientific discovery loop:
+
+1. **Surface the Real Anomaly**: Identify a concrete, observable phenomenon or empirical breakdown that existing models or engineering rules fail to explain.
+2. **Map Competing Theories & Explanatory Gaps**: Search primary literature across adjacent disciplines (economics, IS, CS, systems, operations) and document *why* existing frameworks fail to predict or resolve the anomaly.
+3. **Formulate 2–3 Competing Candidate Questions**: Frame distinct falsifiable questions with explicit scope, conditions, and alternative mechanisms.
+4. **Screen Across 8 Non-Compensatory Dimensions** (never collapse to a single score):
+   - `phenomenon_significance`, `theoretical_tension`, `originality`, `generalizability`, `falsifiability`, `evidence_availability`, `researcher_advantage`, `opportunity_cost`.
+   - Register via `resovo_discover(op="opportunity", observed_anomaly=..., competing_theories=..., explanatory_gap=..., dimensions=..., mvr_plan=...)`.
+5. **Execute a Minimum Viable Research (MVR) Falsification Test BEFORE Full Drafting**:
+   - Design the cheapest decisive test (toy counterexample, analytical boundary check, or pilot data run) that can **kill** the weak framing early.
+   - Execute via `resovo receipt run` and bind via `resovo discover mvr --opportunity-id <OPP> --evidence-id <RCPT> [--supports]`.
+   - Present the MVR evidence to the human researcher for a formal Go/No-Go (`PROCEED / NARROW / MERGE / PAUSE / STOP`). `STOP` automatically archives the direction as `rejected_history` without blocking active papers.

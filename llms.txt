@@ -1,12 +1,12 @@
 # Resovo
 
-> OVO Lab personal research lab powered by AI agents (`v1.0.0`).
-> Host-First, Local-First thin deterministic research kernel + Agentic Research Skills.
+> OVO Lab personal research lab powered by AI agents (`v1.1.0`).
+> Host-First, Local-First thin deterministic research kernel + wheel-bundled Agentic Research Skills.
 
 ## Entrypoints
-- CLI: `resovo` (`resovo.cli:main`) — `init`, `import`, `status`, `inbox`, `rebuild`, `record`, `receipt`, `sync`, `diff`, `gate`, `export`, `episode`, `discover`, `progress`, `align`, `references`, `portfolio`, `economics`, `bench`
-- MCP: `resovo-mcp` (`resovo.mcp:main`) — 11 stdio JSON-RPC 2.0 tools
-- Skill: `skills/resovo/SKILL.md` — 4 intents (`Discover`, `Advance`, `Challenge`, `Deliver`) + internal `author-defense` protocol
+- CLI: `resovo` (`resovo.cli:main`) — `init`, `import`, `status`, `inbox`, `rebuild`, `record`, `signoff`, `approve`, `checkpoint`, `provenance`, `receipt`, `sync`, `diff`, `gate`, `export`, `episode`, `discover`, `progress`, `align`, `references`, `portfolio`, `economics`, `skill`, `bench`
+- MCP: `resovo-mcp` (`resovo.mcp:main`) — 11 stdio JSON-RPC 2.0 tools (cannot self-commit `HUMAN_SIGNED`; supports `PENDING_HUMAN_APPROVAL` proposals & Episode enforcement)
+- Skill: `skills/resovo/SKILL.md` (bundled in wheel; installable via `resovo skill install --target <dir>`) — 4 intents (`Discover`, `Advance`, `Challenge` w/ 6-attack Novelty Adversary, `Deliver`) + 3-axis `author-defense` & provenance protocol
 
 ## Schemas
 - `resovo.constitution/1`
@@ -17,7 +17,10 @@
 - `resovo.issue/1`
 - `resovo.judgment/1`
 - `resovo.episode/1`
+- `resovo.checkpoint/1`
+- `resovo.contribution-ledger/1`
 - `resovo.gate-report/1`
+- `resovo.bench60-report/1`
 - `resovo.scientific-fact-pack/1`
 - `ovo.capability-usage/1` (shared OVO Lab telemetry)
 - `resovo.cost-event/1`
@@ -26,4 +29,5 @@
 - `README.md`
 - `AGENTS.md`
 - `docs/PRODUCT_CHARTER_V3.md`
+- `docs/ARCHITECTURE_LAYERS.md`
 - `docs/EVALUATION_PROTOCOL.md`

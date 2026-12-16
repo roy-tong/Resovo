@@ -3,6 +3,13 @@
 Strictly respects the OVO Family MCP tool ceiling (<= 15 tools):
 exposes 11 focused domain tools so Host Agents (Codex, Claude Code,
 Antigravity, etc.) drive Resovo cleanly without tool bloat.
+
+V1.1 Security & Trust Enforcement:
+- RES-105: MCP agents CANNOT self-commit ``HUMAN_SIGNED`` judgments. They may
+  submit ``PENDING_HUMAN_APPROVAL`` proposals for the human to confirm via
+  ``resovo signoff`` or ``resovo approve``.
+- RES-110: When ``episode_id`` is supplied, Episode permissions and budgets
+  (``experiment_runs``, ``literature_searches``) are strictly enforced.
 """
 from __future__ import annotations
 
@@ -12,15 +19,17 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import __version__
+from .checkpoints import create_checkpoint, list_checkpoints
 from .cli import _inbox_payload, _status_payload
-from .discovery import build_novelty_dossier, register_opportunity
+from .discovery import build_novelty_dossier, record_mvr_result, register_opportunity
 from .economics import build_economics_report
-from .episodes import finish_episode, record_episode_action, start_episode
+from .episodes import enforce_episode_guard, finish_episode, record_episode_action, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .literature import extract_and_register_references
 from .portfolio import portfolio_overview
 from .progress import build_progress_report, check_alignment
+from .provenance import build_contribution_provenance_report, record_contribution_step
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link, make_id
 from .store import ResearchStore
@@ -40,7 +49,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "resovo_sync_diff",
-        "description": "Passively sync tracked workspace files on disk (triggering typed dependency invalidation) or diff two file versions.",
+        "description": "Passively sync tracked workspace files on disk (triggering typed dependency invalidation & discovering new assets) or diff two versions with checkpoint deltas.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id"],
@@ -48,25 +57,33 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "project_id": {"type": "string"},
                 "file_a": {"type": "string"},
                 "file_b": {"type": "string"},
+                "from_checkpoint": {"type": "string"},
+                "to_checkpoint": {"type": "string"},
+                "register_discovered": {"type": "boolean", "default": False},
+                "episode_id": {"type": "string"},
             },
         },
     },
     {
         "name": "resovo_record",
-        "description": "Record a typed scientific primitive (claim, evidence, link, issue, or issue_close) into the Research Graph.",
+        "description": "Record a typed scientific primitive (claim, evidence, link, issue, issue_stage, or issue_close) into the Research Graph.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id", "kind", "payload"],
             "properties": {
                 "project_id": {"type": "string"},
-                "kind": {"type": "string", "enum": ["claim", "evidence", "link", "issue", "issue_close"]},
+                "kind": {
+                    "type": "string",
+                    "enum": ["claim", "evidence", "link", "issue", "issue_stage", "issue_close"],
+                },
                 "payload": {"type": "object"},
+                "episode_id": {"type": "string"},
             },
         },
     },
     {
         "name": "resovo_receipt_run",
-        "description": "Execute a real command/script and record an L2 RunReceipt Evidence node with hashes and exit code.",
+        "description": "Execute a real command/script and record an L2 RunReceipt Evidence node with relative-path input/output hashes, auto-linked inputs, and episode budget enforcement.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id", "command"],
@@ -74,8 +91,13 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "project_id": {"type": "string"},
                 "command": {"type": "array", "items": {"type": "string"}},
                 "cwd": {"type": "string"},
+                "input_files": {"type": "array", "items": {"type": "string"}},
+                "output_files": {"type": "array", "items": {"type": "string"}},
                 "claim_ids": {"type": "array", "items": {"type": "string"}},
+                "issue_ids": {"type": "array", "items": {"type": "string"}},
                 "summary": {"type": "string"},
+                "episode_id": {"type": "string"},
+                "lifecycle_scope": {"type": "string", "default": "active"},
             },
         },
     },
@@ -93,6 +115,8 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "goal": {"type": "string"},
                 "action": {"type": "string"},
                 "budget_key": {"type": "string"},
+                "budget": {"type": "object"},
+                "permissions": {"type": "object"},
                 "status": {"type": "string"},
                 "stop_reason": {"type": "string"},
             },
@@ -100,7 +124,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "resovo_judgment",
-        "description": "Record an explicit Judgment (AI_PROPOSED, MACHINE_VERIFIED, HUMAN_SIGNED, EXTERNAL_REVIEWED). Never forge HUMAN_SIGNED without human input.",
+        "description": "Record an AI_PROPOSED / MACHINE_VERIFIED / EXTERNAL_REVIEWED judgment or submit a PENDING_HUMAN_APPROVAL proposal. Cannot directly commit HUMAN_SIGNED.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id", "actor_type", "actor_name", "decision_type", "summary"],
@@ -112,13 +136,16 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "summary": {"type": "string"},
                 "rationale": {"type": "string"},
                 "target_ids": {"type": "array", "items": {"type": "string"}},
+                "issue_scope": {"type": "array", "items": {"type": "string"}},
                 "human_contribution_level": {"type": "string", "default": "N/A"},
+                "propose_human_approval": {"type": "boolean", "default": False},
+                "episode_id": {"type": "string"},
             },
         },
     },
     {
         "name": "resovo_gate",
-        "description": "Run the L1–L4 graded scientific release gate (draft / research_accepted / review_ready / submission_ready).",
+        "description": "Run the L1–L4 graded scientific release gate over the active manuscript dependency closure.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id"],
@@ -126,6 +153,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "project_id": {"type": "string"},
                 "scope": {"type": "string", "default": "submission_ready"},
                 "target_venue": {"type": "string", "default": ""},
+                "manuscript_ids": {"type": "array", "items": {"type": "string"}},
             },
         },
     },
@@ -139,33 +167,56 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "project_id": {"type": "string"},
                 "format": {"type": "string", "enum": ["bundle", "fact-pack"]},
                 "scope": {"type": "string", "default": "submission_ready"},
+                "episode_id": {"type": "string"},
             },
         },
     },
     {
         "name": "resovo_discover",
-        "description": "Register a candidate research opportunity, build a 7-layer Novelty Dossier, or extract manuscript references.",
+        "description": "Register an active research opportunity, bind MVR results, build an evidence-grounded 7-layer Novelty Dossier + 6-attack Adversary audit, extract references (MD/TEX/TXT/PDF), or inspect 3-axis Human Contribution Provenance.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id", "op"],
             "properties": {
                 "project_id": {"type": "string"},
-                "op": {"type": "string", "enum": ["opportunity", "novelty", "extract_references"]},
+                "op": {
+                    "type": "string",
+                    "enum": ["opportunity", "mvr", "novelty", "extract_references", "provenance_report"],
+                },
                 "statement": {"type": "string"},
+                "observed_anomaly": {"type": "string"},
+                "competing_theories": {"type": "array", "items": {"type": "string"}},
+                "explanatory_gap": {"type": "string"},
+                "opportunity_id": {"type": "string"},
+                "evidence_id": {"type": "string"},
+                "supports_opportunity": {"type": "boolean"},
+                "note": {"type": "string"},
                 "claim_id": {"type": "string"},
                 "dimensions": {"type": "object"},
+                "layer_assessments": {"type": "object"},
+                "adversarial_attacks": {"type": "object"},
                 "mvr_plan": {"type": "array", "items": {"type": "string"}},
+                "episode_id": {"type": "string"},
             },
         },
     },
     {
         "name": "resovo_progress",
-        "description": "Compute 5-axis non-compensatory Scientific Progress Report and Constitution Alignment check.",
+        "description": "Compute checkpoint-based 5-axis Delta Q Scientific Progress Report, Constitution Alignment check, or manage Scientific Checkpoints.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id"],
             "properties": {
                 "project_id": {"type": "string"},
+                "op": {
+                    "type": "string",
+                    "enum": ["report", "checkpoint_create", "checkpoint_list"],
+                    "default": "report",
+                },
+                "label": {"type": "string"},
+                "note": {"type": "string"},
+                "baseline_checkpoint": {"type": "string"},
+                "target_checkpoint": {"type": "string"},
                 "include_alignment": {"type": "boolean", "default": True},
             },
         },
@@ -193,13 +244,40 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
 
     if name == "resovo_sync_diff":
         pid = args["project_id"]
+        if args.get("episode_id"):
+            enforce_episode_guard(
+                store,
+                pid,
+                args["episode_id"],
+                action="resovo_sync_diff",
+                required_permission="read_research_workspace",
+            )
         if args.get("file_a") and args.get("file_b"):
-            return diff_files_and_state(store, pid, Path(args["file_a"]), Path(args["file_b"]))
-        return sync_workspace(store, pid)
+            return diff_files_and_state(
+                store,
+                pid,
+                Path(args["file_a"]),
+                Path(args["file_b"]),
+                from_checkpoint=args.get("from_checkpoint"),
+                to_checkpoint=args.get("to_checkpoint"),
+            )
+        return sync_workspace(
+            store,
+            pid,
+            register_discovered=bool(args.get("register_discovered", False)),
+        )
 
     if name == "resovo_record":
         pid = args["project_id"]
         kind = args["kind"]
+        if args.get("episode_id"):
+            enforce_episode_guard(
+                store,
+                pid,
+                args["episode_id"],
+                action=f"resovo_record:{kind}",
+                required_permission="create_artifacts",
+            )
         p = dict(args["payload"])
         if kind == "claim":
             c = Claim(
@@ -212,6 +290,7 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
                 conditions=p.get("conditions", []),
                 limitations=p.get("limitations", []),
                 origin_actor=p.get("origin_actor", "AI_PROPOSED"),
+                lifecycle_scope=p.get("lifecycle_scope", "active"),
             )
             return store.put_primitive("claim", c.to_dict())
         if kind == "evidence":
@@ -223,6 +302,7 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
                 verification_status=p.get("verification_status", "UNCHECKED"),
                 source_citation=p.get("source_citation", ""),
                 limitations=p.get("limitations", []),
+                lifecycle_scope=p.get("lifecycle_scope", "active"),
             )
             return store.put_primitive("evidence", e.to_dict())
         if kind == "link":
@@ -248,6 +328,16 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
                 closure_criteria=p.get("closure_criteria", []),
             )
             return store.put_primitive("issue", iss.to_dict())
+        if kind == "issue_stage":
+            return store.advance_issue_stage(
+                pid,
+                p["issue_id"],
+                stage=p["stage"],
+                receipt_ids=p.get("receipt_ids", []),
+                actor=p.get("actor", "agent"),
+                actor_type=p.get("actor_type", "MACHINE_VERIFIED"),
+                note=p.get("note", ""),
+            )
         if kind == "issue_close":
             return store.close_issue(
                 pid,
@@ -265,15 +355,27 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
             args["project_id"],
             args["command"],
             cwd=Path(args["cwd"]) if args.get("cwd") else None,
+            input_files=[Path(x) for x in args.get("input_files", [])] or None,
+            output_files=[Path(x) for x in args.get("output_files", [])] or None,
             claim_ids=args.get("claim_ids"),
+            issue_ids=args.get("issue_ids"),
             summary=args.get("summary", ""),
+            episode_id=args.get("episode_id", ""),
+            lifecycle_scope=args.get("lifecycle_scope", "active"),
         )
 
     if name == "resovo_episode":
         pid = args["project_id"]
         op = args["op"]
         if op == "start":
-            return start_episode(store, pid, args["intent"], args["goal"])
+            return start_episode(
+                store,
+                pid,
+                args["intent"],
+                args["goal"],
+                budget=args.get("budget"),
+                permissions=args.get("permissions"),
+            )
         if op == "action":
             return record_episode_action(
                 store, pid, args["episode_id"], args["action"], budget_key=args.get("budget_key")
@@ -289,16 +391,48 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
         raise ValueError(f"Unsupported episode op: {op}")
 
     if name == "resovo_judgment":
+        pid = args["project_id"]
+        actor_type = args["actor_type"]
+        if args.get("episode_id"):
+            req_perm = "approve_human_decision" if actor_type == "HUMAN_SIGNED" else "create_artifacts"
+            enforce_episode_guard(
+                store,
+                pid,
+                args["episode_id"],
+                action=f"resovo_judgment:{args['decision_type']}",
+                required_permission=req_perm,
+            )
+        if args.get("propose_human_approval"):
+            return store.propose_human_judgment(
+                pid,
+                proposed_by=args["actor_name"],
+                decision_type=args["decision_type"],
+                summary=args["summary"],
+                rationale=args.get("rationale", ""),
+                target_ids=args.get("target_ids", []),
+                issue_scope=args.get("issue_scope", []),
+                human_contribution_level=args.get("human_contribution_level", "N/A"),
+                confirmation_channel="mcp_agent",
+            )
+        # RES-105: MCP agents CANNOT self-commit HUMAN_SIGNED
+        if actor_type == "HUMAN_SIGNED":
+            raise PermissionError(
+                "MCP tool `resovo_judgment` cannot commit actor_type='HUMAN_SIGNED' directly. "
+                "Set propose_human_approval=true to queue a PENDING_HUMAN_APPROVAL request, "
+                "then confirm independently via `resovo signoff` or `resovo approve`."
+            )
         j = Judgment(
             id=make_id("JDG"),
-            project_id=args["project_id"],
-            actor_type=args["actor_type"],
+            project_id=pid,
+            actor_type=actor_type,
             actor_name=args["actor_name"],
             decision_type=args["decision_type"],
             summary=args["summary"],
             rationale=args.get("rationale", ""),
             target_ids=args.get("target_ids", []),
+            issue_scope=args.get("issue_scope", []),
             human_contribution_level=args.get("human_contribution_level", "N/A"),
+            confirmation_channel="mcp_agent",
         )
         return store.put_primitive("judgment", j.to_dict())
 
@@ -308,16 +442,36 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
             args["project_id"],
             scope=args.get("scope", "submission_ready"),
             target_venue=args.get("target_venue", ""),
+            manuscript_ids=args.get("manuscript_ids"),
         )
 
     if name == "resovo_export":
+        pid = args["project_id"]
+        if args.get("episode_id"):
+            enforce_episode_guard(
+                store,
+                pid,
+                args["episode_id"],
+                action=f"resovo_export:{args['format']}",
+                required_permission="create_artifacts",
+            )
         if args["format"] == "bundle":
-            return export_integrity_bundle(store, args["project_id"], scope=args.get("scope", "submission_ready"))
-        return export_scientific_fact_pack(store, args["project_id"])
+            return export_integrity_bundle(store, pid, scope=args.get("scope", "submission_ready"))
+        return export_scientific_fact_pack(store, pid)
 
     if name == "resovo_discover":
         pid = args["project_id"]
         op = args["op"]
+        if args.get("episode_id"):
+            bkey = "literature_searches" if op in ("novelty", "extract_references") else None
+            enforce_episode_guard(
+                store,
+                pid,
+                args["episode_id"],
+                action=f"resovo_discover:{op}",
+                required_permission="create_artifacts",
+                budget_key=bkey,
+            )
         if op == "opportunity":
             return register_opportunity(
                 store,
@@ -325,16 +479,48 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
                 args["statement"],
                 dimensions=args.get("dimensions"),
                 mvr_plan=args.get("mvr_plan"),
+                observed_anomaly=args.get("observed_anomaly", ""),
+                competing_theories=args.get("competing_theories"),
+                explanatory_gap=args.get("explanatory_gap", ""),
+            )
+        if op == "mvr":
+            return record_mvr_result(
+                store,
+                pid,
+                args["opportunity_id"],
+                evidence_id=args["evidence_id"],
+                supports_opportunity=bool(args.get("supports_opportunity", False)),
+                note=args.get("note", ""),
             )
         if op == "novelty":
-            return build_novelty_dossier(store, pid, args["claim_id"])
+            return build_novelty_dossier(
+                store,
+                pid,
+                args["claim_id"],
+                layer_assessments=args.get("layer_assessments"),
+                adversarial_attacks=args.get("adversarial_attacks"),
+            )
         if op == "extract_references":
             return extract_and_register_references(store, pid)
+        if op == "provenance_report":
+            return build_contribution_provenance_report(store, pid)
         raise ValueError(f"Unsupported discover op: {op}")
 
     if name == "resovo_progress":
         pid = args["project_id"]
-        res = build_progress_report(store, pid)
+        op = args.get("op", "report")
+        if op == "checkpoint_create":
+            return create_checkpoint(
+                store, pid, label=args.get("label", ""), note=args.get("note", "")
+            )
+        if op == "checkpoint_list":
+            return {"project_id": pid, "checkpoints": list_checkpoints(store, pid)}
+        res = build_progress_report(
+            store,
+            pid,
+            baseline_checkpoint=args.get("baseline_checkpoint"),
+            target_checkpoint=args.get("target_checkpoint"),
+        )
         if args.get("include_alignment", True):
             res["alignment"] = check_alignment(store, pid)
         return res

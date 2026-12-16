@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from .capability_log import log_capability, utc_now_iso
 from .gate import evaluate_gate
+from .provenance import build_contribution_provenance_report
 from .schemas import SCHEMA_FACT_PACK
 from .store import ResearchStore
 
@@ -41,19 +42,40 @@ def export_integrity_bundle(
     judgments = store.list_primitives(project_id, "judgment")
     gate = evaluate_gate(store, project_id, scope=scope)
 
-    # 01_Human_Contribution.md
-    human_j = [j for j in judgments if j.get("actor_type") == "HUMAN_SIGNED"]
+    # 01_Human_Contribution.md (3-axis Defense vs Verification vs Contribution Provenance)
+    prov = build_contribution_provenance_report(store, project_id)
+    axes = prov["axes"]
+    human_j = [
+        j
+        for j in judgments
+        if j.get("actor_type") == "HUMAN_SIGNED"
+        and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
+        and j.get("confirmation_channel") != "mcp_agent"
+    ]
     lines_01 = [
-        f"# 01 Human Contribution Ledger — {project_id}",
+        f"# 01 Human Contribution & Provenance Ledger — {project_id}",
         "",
         f"- **Research Program:** {const.get('research_program') or const.get('title')}",
         f"- **Constitution Version:** v{const.get('version', 1)} (Approved by: `{const.get('approved_by', 'HUMAN_PENDING')}`)",
-        "- **Rule:** Never invent historical authorship. Missing pre-cutover history is labeled `UNCAPTURED_LEGACY`.",
+        f"- **Author Defense (Comprehension):** `{axes['author_defense']['status']}` ({axes['author_defense']['count']} record(s))",
+        f"- **Independent Verification:** `{axes['independent_verification']['status']}` ({axes['independent_verification']['judgment_count']} judgment(s), {axes['independent_verification']['independent_evidence_count']} independent evidence)",
+        f"- **Contribution Provenance (Originality):** `{axes['contribution_provenance']['status']}` ({axes['contribution_provenance']['substantive_human_steps']} substantive human step(s), {axes['contribution_provenance']['ai_assisted_steps']} AI step(s))",
+        "- **Rule:** Never invent historical authorship. Passing Author Defense does not by itself prove original contribution. Missing pre-cutover history is labeled `UNCAPTURED_LEGACY`.",
         "",
         "## Original Motivation (Constitution)",
     ]
     for m in const.get("original_motivation", []) or ["UNCAPTURED_LEGACY — pending human entry"]:
         lines_01.append(f"- {m}")
+    lines_01.append("")
+    lines_01.append("## Chronological Contribution Provenance Lineage")
+    if not prov["lineage"]:
+        lines_01.append("- `UNCAPTURED_LEGACY / PENDING` — No incremental contribution provenance steps recorded yet.")
+    else:
+        for step in prov["lineage"]:
+            lines_01.append(
+                f"- `{step['id']}` ({step['at']}) `{step['actor_type']}` [{step['contribution_kind']}] "
+                f"by `{step['actor_name']}`: {step['summary']}"
+            )
     lines_01.append("")
     lines_01.append("## Recorded Human Scientific Judgments")
     if not human_j:
@@ -218,7 +240,10 @@ def export_integrity_bundle(
     signoffs = [
         j
         for j in judgments
-        if j.get("actor_type") == "HUMAN_SIGNED" and j.get("decision_type") == "signoff"
+        if j.get("actor_type") == "HUMAN_SIGNED"
+        and j.get("decision_type") == "signoff"
+        and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
+        and j.get("confirmation_channel") != "mcp_agent"
     ]
     s_lines = [
         f"# 10 Author Final Signoff — {project_id}",
@@ -289,7 +314,7 @@ def export_scientific_fact_pack(
     facts: List[Dict[str, Any]] = []
     excluded_ids: List[str] = []
     for c in claims:
-        if c.get("status") not in ("OBSERVED", "SUPPORTED", "VERIFIED"):
+        if c.get("lifecycle_scope", "active") != "active" or c.get("status") not in ("OBSERVED", "SUPPORTED", "VERIFIED"):
             excluded_ids.append(c["id"])
             continue
         linked = ev_by_claim.get(c["id"], [])

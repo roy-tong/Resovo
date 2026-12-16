@@ -2,6 +2,24 @@
 
 All notable changes to Resovo are documented in this file.
 
+## 1.1.0 — 2026-12-16 (Scientific Trust Foundation)
+
+### Added & Fixed (RES-101 – RES-118)
+- **Immutable Scientific Checkpoints & True Delta Q (RES-101, RES-102)**: Added `resovo/checkpoints.py` (`resovo.checkpoint/1`, `resovo checkpoint create|list`, MCP `resovo_progress` checkpoint ops) with canonical SHA-256 tamper verification. Upgraded `build_progress_report()` and `diff_files_and_state()` to measure real inter-version deltas across claims, boundaries, evidence, issues, human judgments, and gate blockers instead of mistaking static pre-existing claims for new progress.
+- **3-Tier Issue Resolution & Evidence Validation (RES-103, RES-104)**: Separated `EXECUTION_COMPLETED`, `EVIDENCE_ACCEPTED`, and `SCIENTIFIC_ISSUE_RESOLVED` (`store.advance_issue_stage()`, `resovo record issue-stage`). `close_issue()` now strictly enforces `verification_status == PASS`, active lifecycle scope, deterministic link/reference relevance to `affected_ids` or `issue_id`, and rejects ungrounded same-codebase inline receipts (e.g., `print('verified')`) on critical issues.
+- **Independent Human Signoff Entry & Strict Hash/Version Binding (RES-105, RES-106)**: Blocked MCP `resovo_judgment` from self-committing `HUMAN_SIGNED` (agents submit `PENDING_HUMAN_APPROVAL` proposals that surface in `resovo inbox`). Added dedicated `resovo signoff` and `resovo approve` CLI confirmation commands binding exact manuscript SHA-256 digests, claim versions, and issue scope. Removed the stale Artifact ID bypass in `gate.py`.
+- **Automatic Experiment Input Linking & Missing-File Invalidation (RES-107)**: Keyed receipt input/output digests by workspace-relative POSIX path (eliminating cross-directory basename collisions), auto-registered input files as `Artifact` nodes with `RCPT --computed_from--> ART` links, and propagated invalidation immediately when `sync_workspace()` detects missing files.
+- **Exploratory Isolation & Dependency-Closure Gate (RES-108, RES-112)**: Added `lifecycle_scope` (`active`, `exploratory`, `rejected_history`, `superseded`), isolated stopped opportunities (`STOP` → `rejected_history`) and exploratory runs from active manuscript delivery, scoped `evaluate_gate()` to the active paper's dependency closure, and added target-venue release policy profiles (`ISR`, `IEEE Software`, `JEMS`, `ACM`).
+- **Unified Schema/State-Transition Validation & Episode Enforcement (RES-109, RES-110)**: Enforced schema fields, legal state transitions (blocking `REFUTED -> VERIFIED`, `run_receipt FAIL/EXPIRED -> PASS`, and terminal Episode revival), and monotonic version increments inside `store.put_primitive()`. Wired `enforce_episode_guard()` into `run_receipt()` and MCP tool dispatch to enforce permissions and budgets (`experiment_runs`, `literature_searches`).
+- **Untracked Asset Discovery & Out-of-the-Box PDF Support (RES-113, RES-114)**: `sync_workspace()` now surfaces `discovered_untracked` workspace files with accurate role inference (`supporting`, `cover_letter`, `title_page`, `disclosure`, `script`, `dataset`, `signoff_csv`) and `--discover-register` auto-onboarding. Added zero-dep-safe `resovo/pdf_text.py` (`pypdf`/`PyMuPDF` → `pdftotext` → macOS native `PDFKit` → validated stdlib PDF stream fallback with binary-garbage rejection) wired into L4 gate checks and DOI-deduplicated reference extraction.
+- **Scientific Intelligence & Research Benchmark (Review §5–§7)**:
+  - Active discovery with anomaly/competing-theory/explanatory-gap fields + MVR result binding (`resovo discover mvr`);
+  - Evidence-grounded 7-layer Novelty Dossier + 6-attack Novelty Adversary checklist (ungrounded claims automatically downgraded to `UNCHECKED`);
+  - Multi-checkpoint diminishing-returns plateau detection (`STOP_PROSE_POLISHING` / `PIVOT_NARROW_OR_STOP`);
+  - 3-axis Human Contribution Provenance Ledger (`resovo/provenance.py`, `resovo provenance record|report`) separating Author Defense, Independent Verification, and incremental Contribution Provenance;
+  - 60-task deterministic scientific benchmark suite (`resovo bench --suite full`, 6 categories × 10 tasks with `dev`/`held_out` split) + Six-Arm statistical comparison pipeline (`evaluate_six_arm_study()`), plus three-layer architecture boundary spec (`docs/ARCHITECTURE_LAYERS.md`).
+- **Wheel Skill Bundling, macOS CI, Metric Fix & Unified Docs (RES-115 – RES-118)**: Packaged `skills/resovo/` inside wheels (`resovo skill path|verify|install`), added `macos-latest` test & clean-install CI jobs, separated `regression_pass_rate` from true scientific `critical_false_acceptance_rate` in `resovo bench`, expanded built-in integrity checks to 7 smoke + 60 full tasks, and aligned docs/charter/version to `1.1.0`.
+
 ## 1.0.0 — 2026-12-16
 
 ### Added

@@ -142,6 +142,7 @@ def propagate_invalidation(
         if affected & impacted_set or receipts & impacted_set:
             updated = dict(iss)
             updated["status"] = "REOPENED"
+            updated["resolution_stage"] = "NONE"
             updated["updated_at"] = utc_now_iso()
             updated["description"] = (
                 updated.get("description", "")

@@ -1,23 +1,26 @@
 """Graded 4-Tier Scientific Release Gate (L1–L4 Verification Boundaries).
 
-Implements V3.0 §6.5 and §15:
+Implements V3.0 §6.5, §15 and V1.1 RES-106 / RES-108 / RES-112 / RES-114:
 - Scopes: ``draft``, ``research_accepted``, ``review_ready``, ``submission_ready``
-- Layers:
-  - L1 Artifact Integrity (versioned files match disk SHA-256)
-  - L2 Execution Integrity (run receipts PASS and not EXPIRED)
-  - L3 Scientific Support (critical issues, expired claims, human signoff rows)
-  - L4 Release Integrity (over-claiming vs ledger mismatch, AI disclosure
-    presence, human author signoff bound to current manuscript SHA-256)
+- Dependency-closure evaluation: isolates active manuscript claims & supporting
+  closure from exploratory runs, superseded receipts, and rejected hypotheses
+  (e.g., stopped opportunities).
+- Strict human signoff binding: requires current manuscript SHA-256 AND matching
+  claim versions (never allows stale Artifact ID bypass or MCP-forged signoff).
+- Supports Markdown, LaTeX, Text, and PDF research assets for L4 text checks.
+- Applies target-venue policy adjustments (e.g., ISR, IEEE Software, JEMS, ACM).
 - Uses OVO Family canonical verdict vocabulary via ``resovo.verdicts``.
 """
 from __future__ import annotations
 
 import csv
 import re
+from collections import deque
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .capability_log import log_capability, utc_now_iso
+from .pdf_text import SUPPORTED_DOCUMENT_EXTENSIONS, extract_text_from_file
 from .schemas import GATE_SCOPES, SCHEMA_GATE_REPORT
 from .store import ResearchStore, sha256_file
 from .verdicts import aggregate, to_canonical
@@ -30,13 +33,70 @@ OVERCLAIM_DERIVATION_PATTERNS = [
 AI_DISCLOSURE_PATTERNS = [
     re.compile(r"AI[-\s]Assistance\s+Disclosure", re.I),
     re.compile(r"Artificial\s+Intelligence\s+(Usage\s+)?Disclosure", re.I),
-    re.compile(r"generative\s+AI\s+(tools?|assistance)", re.I),
+    re.compile(r"generative\s+AI\s+(tools?|assistance|assisted|was\s+used|were\s+used|models?)", re.I),
+    re.compile(r"\b(AI|LLMs?|large\s+language\s+models?)\s+(assisted|was\s+used|were\s+used)\s+(with|in|for)", re.I),
     re.compile(r"(OpenAI\s+Codex|Google\s+Antigravity|Claude|ChatGPT|LLM).{0,120}(assist|draft|revis|disclos)", re.I | re.S),
 ]
 
+# Lightweight venue-specific release rules (explicitly inspectable & overridable)
+VENUE_POLICIES: Dict[str, Dict[str, Any]] = {
+    "ISR": {
+        "ai_disclosure_min_scope": "review_ready",
+        "require_execution_receipt_at_submission": False,
+        "require_human_adjudication_complete": True,
+        "notes": "Information Systems Research: AI usage disclosure required by review_ready; transparent replication & boundary disclosure expected.",
+    },
+    "IEEE SOFTWARE": {
+        "ai_disclosure_min_scope": "review_ready",
+        "require_execution_receipt_at_submission": False,
+        "require_human_adjudication_complete": True,
+        "notes": "IEEE Software: explicit generative AI disclosure required by review_ready; engineering claims must cite bounded evidence.",
+    },
+    "JEMS": {
+        "ai_disclosure_min_scope": "submission_ready",
+        "require_execution_receipt_at_submission": False,
+        "require_human_adjudication_complete": True,
+        "notes": "Journal of Economics & Management Strategy: formal assumptions and derivations require clear verification boundaries.",
+    },
+    "MANAGEMENT SCIENCE": {
+        "ai_disclosure_min_scope": "review_ready",
+        "require_execution_receipt_at_submission": False,
+        "require_human_adjudication_complete": True,
+        "notes": "Management Science: AI usage disclosure and Data & Code replication transparency required by review_ready.",
+    },
+    "ACM": {
+        "ai_disclosure_min_scope": "review_ready",
+        "require_execution_receipt_at_submission": False,
+        "require_human_adjudication_complete": True,
+        "notes": "ACM Policy on Authorship: generative AI disclosure mandatory; authors bear full verification responsibility.",
+    },
+}
+
+_SCOPE_RANK = {
+    "draft": 0,
+    "research_accepted": 1,
+    "review_ready": 2,
+    "submission_ready": 3,
+}
+
+
+def _resolve_venue_policy(venue: str) -> Dict[str, Any]:
+    key = venue.strip().upper()
+    for name, pol in VENUE_POLICIES.items():
+        if key == name or (name in key and key):
+            return {"venue": venue, "matched_profile": name, **pol}
+    return {
+        "venue": venue or "DEFAULT",
+        "matched_profile": "DEFAULT",
+        "ai_disclosure_min_scope": "submission_ready",
+        "require_execution_receipt_at_submission": False,
+        "require_human_adjudication_complete": True,
+        "notes": "Default Resovo L1–L4 scientific release policy.",
+    }
+
 
 def _check_signoff_csv_pending(ws: Path, rel_path: str) -> int:
-    path = ws / rel_path
+    path = Path(rel_path) if Path(rel_path).is_absolute() else (ws / rel_path)
     if not path.is_file():
         return -1
     pending = 0
@@ -52,25 +112,100 @@ def _check_signoff_csv_pending(ws: Path, rel_path: str) -> int:
     return pending
 
 
+def _compute_active_closure(
+    artifacts: List[Dict[str, Any]],
+    claims: List[Dict[str, Any]],
+    evidence: List[Dict[str, Any]],
+    links: List[Dict[str, Any]],
+    manuscript_ids: Optional[List[str]] = None,
+) -> Tuple[Set[str], Set[str], Set[str]]:
+    """Compute dependency closure of target manuscripts and active claims (RES-108 / RES-112).
+
+    Returns ``(closure_artifact_ids, closure_claim_ids, closure_evidence_ids)``.
+    Exploratory, superseded, and rejected_history nodes are excluded unless an
+    active manuscript or active claim explicitly depends on them.
+    """
+    art_map = {a["id"]: a for a in artifacts}
+    claim_map = {c["id"]: c for c in claims}
+    ev_map = {e["id"]: e for e in evidence}
+
+    # Dependency edges from dependent -> dependency
+    outgoing: Dict[str, List[str]] = {}
+    for lk in links:
+        if lk["relation"] in ("depends_on", "computed_from", "verified_against", "supported_by"):
+            outgoing.setdefault(lk["source_id"], []).append(lk["target_id"])
+
+    seed_artifacts: Set[str] = set()
+    if manuscript_ids:
+        for mid in manuscript_ids:
+            if mid in art_map:
+                seed_artifacts.add(mid)
+    else:
+        for a in artifacts:
+            if a.get("lifecycle_scope", "active") == "active":
+                seed_artifacts.add(a["id"])
+
+    seed_claims: Set[str] = {
+        c["id"] for c in claims if c.get("lifecycle_scope", "active") == "active"
+    }
+    seed_evidence: Set[str] = {
+        e["id"] for e in evidence if e.get("lifecycle_scope", "active") == "active"
+    }
+
+    visited: Set[str] = set(seed_artifacts) | set(seed_claims) | set(seed_evidence)
+    queue: deque[str] = deque(visited)
+    while queue:
+        cur = queue.popleft()
+        for nxt in outgoing.get(cur, []):
+            if nxt not in visited:
+                visited.add(nxt)
+                queue.append(nxt)
+
+    closure_arts = {nid for nid in visited if nid in art_map}
+    closure_claims = {nid for nid in visited if nid in claim_map}
+    closure_ev = {nid for nid in visited if nid in ev_map}
+    return closure_arts, closure_claims, closure_ev
+
+
 def evaluate_gate(
     store: ResearchStore,
     project_id: str,
     *,
     scope: str = "submission_ready",
     target_venue: str = "",
+    manuscript_ids: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Evaluate L1–L4 readiness for a project under the requested delivery scope."""
+    """Evaluate L1–L4 readiness over the active paper's dependency closure."""
     if scope not in GATE_SCOPES:
         raise ValueError(f"Unsupported gate scope '{scope}'. Choose from {GATE_SCOPES}.")
 
     meta = store.get_project(project_id)
     ws = Path(meta["workspace_root"]).resolve()
     constitution = store.get_constitution(project_id)
-    artifacts = store.list_primitives(project_id, "artifact")
-    claims = store.list_primitives(project_id, "claim")
-    evidence = store.list_primitives(project_id, "evidence")
-    issues = store.list_primitives(project_id, "issue")
-    judgments = store.list_primitives(project_id, "judgment")
+    effective_venue = target_venue or constitution.get("target_venue", "")
+    venue_policy = _resolve_venue_policy(effective_venue)
+
+    all_artifacts = store.list_primitives(project_id, "artifact")
+    all_claims = store.list_primitives(project_id, "claim")
+    all_evidence = store.list_primitives(project_id, "evidence")
+    all_links = store.list_primitives(project_id, "link")
+    all_issues = store.list_primitives(project_id, "issue")
+    all_judgments = store.list_primitives(project_id, "judgment")
+
+    closure_art_ids, closure_claim_ids, closure_ev_ids = _compute_active_closure(
+        all_artifacts, all_claims, all_evidence, all_links, manuscript_ids=manuscript_ids
+    )
+    closure_node_ids = closure_art_ids | closure_claim_ids | closure_ev_ids
+
+    artifacts = [a for a in all_artifacts if a["id"] in closure_art_ids]
+    claims = [c for c in all_claims if c["id"] in closure_claim_ids]
+    evidence = [e for e in all_evidence if e["id"] in closure_ev_ids]
+
+    excluded_history = {
+        "claims_non_active": len(all_claims) - len(claims),
+        "evidence_non_active": len(all_evidence) - len(evidence),
+        "artifacts_non_active": len(all_artifacts) - len(artifacts),
+    }
 
     checks: List[Dict[str, Any]] = []
     blockers: List[str] = []
@@ -92,7 +227,7 @@ def evaluate_gate(
         elif status in ("UNCHECKED", "INDETERMINATE", "EXPIRED"):
             gaps.append(f"[{layer}:{name}] {detail}")
 
-    # --- L1: Artifact Integrity ---
+    # --- L1: Artifact Integrity (closure artifacts) ---
     drifted: List[str] = []
     missing_files: List[str] = []
     manuscript_arts: List[Dict[str, Any]] = []
@@ -105,7 +240,7 @@ def evaluate_gate(
             signoff_csv_arts.append(art)
         if art.get("source_kind") != "workspace_file":
             continue
-        fp = ws / art["rel_path"]
+        fp = Path(art["rel_path"]) if Path(art["rel_path"]).is_absolute() else (ws / art["rel_path"])
         if not fp.is_file():
             missing_files.append(art["rel_path"])
         else:
@@ -126,7 +261,7 @@ def evaluate_gate(
             "L1",
             "artifact_hash_match",
             "UNCHECKED",
-            "No artifacts registered yet.",
+            "No active artifacts registered in target closure yet.",
             blocking=(scope in ("review_ready", "submission_ready")),
         )
     else:
@@ -134,10 +269,10 @@ def evaluate_gate(
             "L1",
             "artifact_hash_match",
             "PASS",
-            f"All {len(artifacts)} registered artifacts match on-disk SHA-256.",
+            f"All {len(artifacts)} active/closure artifacts match on-disk SHA-256.",
         )
 
-    # --- L2: Execution Integrity ---
+    # --- L2: Execution Integrity (active/closure run receipts only; exploratory & superseded isolated) ---
     receipts = [e for e in evidence if e.get("evidence_class") == "run_receipt"]
     failed_rcpts = [r["id"] for r in receipts if r.get("verification_status") == "FAIL"]
     expired_rcpts = [r["id"] for r in receipts if r.get("verification_status") == "EXPIRED"]
@@ -147,7 +282,7 @@ def evaluate_gate(
             "L2",
             "execution_receipts",
             "FAIL",
-            f"Failed run receipts: {failed_rcpts}",
+            f"Failed active/closure run receipts: {failed_rcpts}",
             blocking=(scope != "draft"),
         )
     elif expired_rcpts:
@@ -155,7 +290,7 @@ def evaluate_gate(
             "L2",
             "execution_receipts",
             "EXPIRED",
-            f"Expired run receipts require replay: {expired_rcpts}",
+            f"Expired active/closure run receipts require replay: {expired_rcpts}",
             blocking=(scope in ("research_accepted", "review_ready", "submission_ready")),
         )
     elif not receipts:
@@ -163,26 +298,35 @@ def evaluate_gate(
             "L2",
             "execution_receipts",
             "UNCHECKED",
-            "No L2 execution receipts recorded.",
-            blocking=False,
+            "No active L2 execution receipts recorded.",
+            blocking=bool(
+                scope == "submission_ready" and venue_policy.get("require_execution_receipt_at_submission")
+            ),
         )
     else:
         add_check(
             "L2",
             "execution_receipts",
             "PASS",
-            f"{len(receipts)} execution receipt(s) PASS and current.",
+            f"{len(receipts)} active/closure execution receipt(s) PASS and current.",
         )
 
-    # --- L3: Scientific Support ---
+    # --- L3: Scientific Support (closure issues & active/closure claims only) ---
+    # Issues affecting ONLY non-active history/exploratory items do not block current paper delivery
+    active_issues: List[Dict[str, Any]] = []
+    for iss in all_issues:
+        aff = set(iss.get("affected_ids", []))
+        if not aff or (aff & closure_node_ids):
+            active_issues.append(iss)
+
     open_critical = [
         i["id"]
-        for i in issues
+        for i in active_issues
         if i.get("status") in ("OPEN", "REOPENED") and i.get("severity") == "critical"
     ]
     open_major = [
         i["id"]
-        for i in issues
+        for i in active_issues
         if i.get("status") in ("OPEN", "REOPENED") and i.get("severity") == "major"
     ]
     expired_claims = [c["id"] for c in claims if c.get("status") == "EXPIRED"]
@@ -193,7 +337,7 @@ def evaluate_gate(
             "L3",
             "critical_issues_and_refutations",
             "FAIL",
-            f"open_critical={open_critical}, refuted_claims={refuted_claims}",
+            f"open_critical={open_critical}, active_refuted_claims={refuted_claims}",
             blocking=(scope != "draft"),
         )
     elif open_major or expired_claims:
@@ -209,10 +353,10 @@ def evaluate_gate(
             "L3",
             "critical_issues_and_refutations",
             "PASS",
-            f"0 critical/major open issues; {len(claims)} claims tracked (honest UNKNOWN allowed).",
+            f"0 critical/major open closure issues; {len(claims)} active/closure claims tracked (non-active history isolated).",
         )
 
-    # Check human signoff CSVs (e.g., manual adjudication tables)
+    # Check human signoff CSVs
     pending_csv_details: List[str] = []
     for sa in signoff_csv_arts:
         cnt = _check_signoff_csv_pending(ws, sa["rel_path"])
@@ -226,7 +370,7 @@ def evaluate_gate(
             "human_adjudication_tables",
             "UNCHECKED",
             "; ".join(pending_csv_details),
-            blocking=(scope == "submission_ready"),
+            blocking=(scope == "submission_ready" and venue_policy.get("require_human_adjudication_complete", True)),
         )
     elif signoff_csv_arts:
         add_check(
@@ -236,28 +380,33 @@ def evaluate_gate(
             f"All {len(signoff_csv_arts)} adjudication CSV(s) fully signed.",
         )
 
-    # --- L4: Release Integrity (Over-claiming, AI Disclosure, Author Signoff) ---
+    # --- L4: Release Integrity (Over-claiming, AI Disclosure, Strict SHA-256 + Version Author Signoff) ---
     human_deriv_judgments = [
         j
-        for j in judgments
+        for j in all_judgments
         if j.get("actor_type") in ("HUMAN_SIGNED", "EXTERNAL_REVIEWED")
+        and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
+        and j.get("confirmation_channel") != "mcp_agent"
         and j.get("decision_type") in ("claim_verification", "author_defense")
     ]
     overclaim_hits: List[str] = []
+    unreadable_docs: List[str] = []
     has_ai_disclosure = False
 
-    # Scan manuscript & disclosure/cover-letter artifacts
     text_scan_arts = [
         a
         for a in artifacts
         if a.get("role") in ("manuscript", "disclosure", "title_page", "cover_letter")
-        and a.get("rel_path", "").endswith((".md", ".tex", ".txt"))
+        and Path(a.get("rel_path", "")).suffix.lower() in SUPPORTED_DOCUMENT_EXTENSIONS
     ]
     for art in text_scan_arts:
-        fp = ws / art["rel_path"]
+        fp = Path(art["rel_path"]) if Path(art["rel_path"]).is_absolute() else (ws / art["rel_path"])
         if not fp.is_file():
             continue
-        text = fp.read_text(encoding="utf-8", errors="replace")
+        text, extractor = extract_text_from_file(fp)
+        if extractor.startswith("UNCHECKED_"):
+            unreadable_docs.append(f"{art['rel_path']} ({extractor})")
+            continue
         for pat in OVERCLAIM_DERIVATION_PATTERNS:
             m = pat.search(text)
             if m and not human_deriv_judgments:
@@ -275,23 +424,44 @@ def evaluate_gate(
             + "; ".join(overclaim_hits),
             blocking=(scope in ("review_ready", "submission_ready")),
         )
+    elif unreadable_docs:
+        add_check(
+            "L4",
+            "overclaim_vs_ledger",
+            "UNCHECKED",
+            "Could not extract text for over-claim inspection from: " + "; ".join(unreadable_docs),
+            blocking=(scope == "submission_ready"),
+        )
     else:
         add_check(
             "L4",
             "overclaim_vs_ledger",
             "PASS",
-            "No unsupported independent-verification over-claims detected in scanned texts.",
+            "No unsupported independent-verification over-claims detected in scanned texts (including PDFs).",
         )
 
-    ai_used = any(c.get("origin_actor") == "AI_PROPOSED" for c in claims) or any(
-        j.get("actor_type") == "AI_PROPOSED" for j in judgments
-    ) or bool(text_scan_arts)
-    if scope == "submission_ready" and ai_used and not has_ai_disclosure:
+    ai_used = (
+        any(c.get("origin_actor") == "AI_PROPOSED" for c in claims)
+        or any(j.get("actor_type") == "AI_PROPOSED" for j in all_judgments)
+        or bool(text_scan_arts)
+    )
+    disclosure_required = (
+        _SCOPE_RANK[scope] >= _SCOPE_RANK[venue_policy["ai_disclosure_min_scope"]]
+    )
+    if disclosure_required and ai_used and not has_ai_disclosure:
         add_check(
             "L4",
             "ai_disclosure_present",
-            "FAIL",
-            "No AI usage disclosure detected in manuscript/title_page/cover_letter artifacts.",
+            "UNCHECKED" if (unreadable_docs or not text_scan_arts) else "FAIL",
+            (
+                f"AI disclosure could not be verified (unreadable docs: {unreadable_docs})."
+                if unreadable_docs
+                else (
+                    "No manuscript/disclosure artifacts registered to verify AI disclosure."
+                    if not text_scan_arts
+                    else f"No AI usage disclosure detected in manuscript/title_page/cover_letter (required at '{venue_policy['ai_disclosure_min_scope']}' for venue '{venue_policy['matched_profile']}')."
+                )
+            ),
             blocking=True,
         )
     elif has_ai_disclosure:
@@ -306,40 +476,75 @@ def evaluate_gate(
             "L4",
             "ai_disclosure_present",
             "UNCHECKED",
-            "AI disclosure not yet checked/required at current scope.",
+            "AI disclosure not yet required at current scope.",
             blocking=False,
         )
 
-    # Author final signoff bound to current manuscript SHA-256
+    # RES-106: Strict Author Final Signoff bound to EVERY current manuscript SHA-256 & claim versions
     signoff_judgments = [
         j
-        for j in judgments
-        if j.get("actor_type") == "HUMAN_SIGNED" and j.get("decision_type") == "signoff"
+        for j in all_judgments
+        if j.get("actor_type") == "HUMAN_SIGNED"
+        and j.get("decision_type") == "signoff"
+        and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
+        and j.get("confirmation_channel") != "mcp_agent"
     ]
     current_ms_hashes = {a["sha256"] for a in manuscript_arts}
-    signed_hashes = set()
-    for sj in signoff_judgments:
-        for tid in sj.get("target_ids", []):
-            signed_hashes.add(tid)
-    signoff_valid = bool(signoff_judgments) and (
-        not current_ms_hashes or bool(current_ms_hashes & signed_hashes) or any(
-            a["id"] in signed_hashes for a in manuscript_arts
-        )
-    )
-    if scope == "submission_ready" and not signoff_valid:
-        add_check(
-            "L4",
-            "human_author_signoff",
-            "UNCHECKED",
-            "No HUMAN_SIGNED final author signoff matching current manuscript version.",
-            blocking=True,
-        )
-    elif signoff_valid:
+    active_claim_versions = {c["id"]: int(c.get("version", 1)) for c in claims}
+
+    matching_signoff: Optional[Dict[str, Any]] = None
+    stale_signoff_reason = ""
+
+    for sj in reversed(signoff_judgments):
+        signed_hashes = set(sj.get("artifact_hashes", [])) | {
+            tid for tid in sj.get("target_ids", []) if isinstance(tid, str) and len(tid) == 64
+        }
+        # Artifact IDs alone NEVER satisfy SHA-256 binding!
+        if current_ms_hashes and not current_ms_hashes.issubset(signed_hashes):
+            stale_signoff_reason = (
+                f"Signoff {sj['id']} hashes do not cover current manuscript SHA-256(s): "
+                f"missing={sorted(h[:12] for h in (current_ms_hashes - signed_hashes))}."
+            )
+            continue
+
+        # Verify signed claim versions match current active claim versions
+        signed_versions = sj.get("target_versions", {}) or {}
+        version_mismatch: List[str] = []
+        for cid, signed_v in signed_versions.items():
+            if cid in active_claim_versions and isinstance(signed_v, int):
+                if active_claim_versions[cid] != signed_v:
+                    version_mismatch.append(f"{cid} (signed v{signed_v} != current v{active_claim_versions[cid]})")
+        if version_mismatch:
+            stale_signoff_reason = (
+                f"Signoff {sj['id']} expired because signed claim version(s) changed: {', '.join(version_mismatch)}."
+            )
+            continue
+
+        matching_signoff = sj
+        break
+
+    if matching_signoff is not None:
         add_check(
             "L4",
             "human_author_signoff",
             "PASS",
-            f"Author signoff present ({signoff_judgments[-1].get('actor_name')}).",
+            f"Author signoff {matching_signoff['id']} bound to current manuscript SHA-256 & claim versions ({matching_signoff.get('actor_name')}).",
+        )
+    elif signoff_judgments and stale_signoff_reason:
+        add_check(
+            "L4",
+            "human_author_signoff",
+            "EXPIRED",
+            stale_signoff_reason,
+            blocking=(scope == "submission_ready"),
+        )
+    elif scope == "submission_ready":
+        add_check(
+            "L4",
+            "human_author_signoff",
+            "UNCHECKED",
+            "No HUMAN_SIGNED final author signoff matching current manuscript SHA-256(s).",
+            blocking=True,
         )
     else:
         add_check(
@@ -375,14 +580,22 @@ def evaluate_gate(
         "at": utc_now_iso(),
         "project_id": project_id,
         "scope": scope,
-        "target_venue": target_venue or constitution.get("target_venue", ""),
+        "target_venue": effective_venue,
+        "venue_policy": venue_policy,
         "release_state": release_state,
         "verdict": verdict,
         "blocker_count": len(blockers),
         "blockers": blockers,
         "gaps": gaps,
         "checks": checks,
-        "boundary": "L1/L2 are automated within declared capture boundary; L3/L4 require independent scientific & human accountability.",
+        "closure_counts": {
+            "artifacts": len(artifacts),
+            "claims": len(claims),
+            "evidence": len(evidence),
+            "issues_evaluated": len(active_issues),
+        },
+        "excluded_history_counts": excluded_history,
+        "boundary": "L1/L2 are automated within declared capture boundary over active paper closure; L3/L4 require independent scientific & human accountability.",
     }
     log_capability(
         store.home,
