@@ -1,0 +1,29 @@
+# Resovo
+
+> OVO Lab personal research lab powered by AI agents (`v0.1.0`, early preview).
+> Host-First, Local-First thin deterministic research kernel + Agentic Research Skills.
+
+## Entrypoints
+- CLI: `resovo` (`resovo.cli:main`) — `init`, `import`, `status`, `inbox`, `rebuild`, `record`, `receipt`, `sync`, `diff`, `gate`, `export`, `episode`
+- MCP: `resovo-mcp` (`resovo.mcp:main`) — 8 stdio JSON-RPC 2.0 tools
+- Skill: `skills/resovo/SKILL.md` — 4 intents (`Discover`, `Advance`, `Challenge`, `Deliver`) + internal `author-defense` protocol
+
+## Schemas
+- `resovo.constitution/1`
+- `resovo.artifact/1`
+- `resovo.claim/1`
+- `resovo.evidence/1`
+- `resovo.link/1`
+- `resovo.issue/1`
+- `resovo.judgment/1`
+- `resovo.episode/1`
+- `resovo.gate-report/1`
+- `resovo.scientific-fact-pack/1`
+- `ovo.capability-usage/1` (shared OVO Lab telemetry)
+- `resovo.cost-event/1`
+
+## Core Docs
+- `README.md`
+- `AGENTS.md`
+- `docs/PRODUCT_CHARTER_V3.md`
+- `docs/EVALUATION_PROTOCOL.md`

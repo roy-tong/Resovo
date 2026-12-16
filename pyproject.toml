@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "resovo"
+version = "0.1.0"
+description = "Resovo: A personal research lab powered by AI agents. Thin deterministic research kernel, typed 7-primitive graph, execution receipts, graded release gates, and host-native agentic research skills."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Roy.Tong" }]
+keywords = ["research", "science", "ai-agent", "provenance", "reproducibility", "integrity", "mcp", "agent-skill"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://roy-tong.github.io/ovo/"
+Repository = "https://github.com/roy-tong/Resovo"
+Issues = "https://github.com/roy-tong/Resovo/issues"
+Documentation = "https://github.com/roy-tong/Resovo/tree/main/docs"
+
+[project.optional-dependencies]
+family = ["ovo-lab>=1.4.0"]
+yaml = ["PyYAML>=6.0"]
+
+[project.scripts]
+resovo = "resovo.cli:main"
+resovo-mcp = "resovo.mcp:main"
+
+[tool.setuptools.packages.find]
+include = ["resovo*"]
