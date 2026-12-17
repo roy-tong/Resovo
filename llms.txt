@@ -1,12 +1,12 @@
 # Resovo
 
-> OVO Lab personal research lab powered by AI agents (`v1.2.0`).
+> OVO Lab personal research lab powered by AI agents (`v1.3.1`).
 > Host-First, Local-First thin deterministic research kernel + wheel-bundled Agentic Research Skills.
 
 ## Entrypoints
 - CLI: `resovo` (`resovo.cli:main`) — `init`, `import`, `status`, `inbox`, `rebuild`, `record`, `signoff`, `approve`, `checkpoint`, `provenance`, `receipt`, `sync`, `diff`, `gate`, `export`, `episode`, `discover`, `progress`, `align`, `references`, `portfolio`, `economics`, `memory`, `skill`, `bench`
-- MCP: `resovo-mcp` (`resovo.mcp:main`) — 11 stdio JSON-RPC 2.0 tools (cannot self-commit `HUMAN_SIGNED`; supports `PENDING_HUMAN_APPROVAL` proposals, Episode enforcement, and cross-session memory/handoff)
-- Skill: `skills/resovo/SKILL.md` (bundled in wheel; installable via `resovo skill install --target <dir>`) — `Discover`, `Hypothesis Search`, `VOI Decision`, `Advance`, `Challenge` (6-attack Novelty Adversary), `Deliver`, and 3-axis `author-defense` & provenance protocol
+- MCP: `resovo-mcp` (`resovo.mcp:main`) — 11 stdio JSON-RPC 2.0 tools (unified proposal-vs-verification write authority shared with CLI/API; supports `PENDING_HUMAN_APPROVAL` proposals, Episode enforcement, and sync-first memory/handoff)
+- Skill: `skills/resovo/SKILL.md` (bundled in wheel; installable via `resovo skill install --target <dir>`) — `Discover`, `Hypothesis Search`, `Scientific Synthesis`, `VOI Decision`, `Decision Calibration`, `Advance`, `Challenge` (6-attack Novelty Adversary), `Deliver`, and 3-axis `author-defense` & provenance protocol
 
 ## Schemas
 - `resovo.constitution/1`

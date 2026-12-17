@@ -1,4 +1,4 @@
-# Resovo Feature Status (`v1.2.0`)
+# Resovo Feature Status (`v1.3.1`)
 
 | Capability | Status | Evidence / Verification | Boundary |
 |---|---|---|---|
@@ -13,8 +13,9 @@
 | 10-Item Research Integrity Bundle & Folovo Fact Pack | Shipped | `tests/test_gate_and_export.py` | Excludes non-active/unverified claims; downstream consumer must still run editorial checks |
 | Research Discovery, MVR Falsification, Evidence-Grounded 7-Layer Novelty & 6-Attack Adversary | Shipped | `tests/test_discovery_and_progress.py`, `resovo bench --suite full` | Ungrounded novelty assertions automatically downgrade to `UNCHECKED` |
 | 3-Axis Human Accountability & Contribution Provenance Ledger (`resovo provenance`) | Shipped | `tests/test_v11_scientific_trust.py`, `resovo bench --suite full` | Separates Author Defense, Independent Verification, and Original Contribution Provenance |
-| Primary-Source Reference Extraction (MD/TEX/TXT/PDF w/ macOS PDFKit & DOI Dedup) | Shipped | `tests/test_literature_and_lock.py`, `tests/test_v11_scientific_trust.py` | Crossref lookup is optional and offline-safe |
+| Primary-Source Reference Extraction (MD/TEX/TXT/PDF w/ macOS PDFKit, Balanced-Paren DOIs & Crossref+DataCite Fallback) | Shipped | `tests/test_literature_and_lock.py`, `tests/test_v12_memory_and_study.py`, `tests/test_v13_trust_memory_stats.py` | Online Crossref/DataCite lookup is optional and offline-safe |
 | Portfolio Overview, Cross-Paper Overlap & Research Economics | Shipped | `tests/test_portfolio_economics_bench.py` | Covers registered artifacts and logged cost events |
-| 11-Tool Stdio MCP Server (`resovo-mcp`) & Wheel-Bundled Host Skills (`resovo skill`) | Shipped | `tests/test_episodes_and_mcp.py`, `tests/test_v12_memory_and_study.py`, `resovo skill verify` | Host Agent supplies semantic reasoning; includes `hypothesis-search.md` & `voi-decision.md` |
-| Personal Research Memory, Cross-Project Failure Reuse & Session Handoff (`resovo memory`) | Shipped | `tests/test_v12_memory_and_study.py` | Projects typed graph state deterministically; never fabricates unrecorded rationale |
-| L1 Kernel Contract Suite (`RESOVO-BENCH-60`) & CLI Paired Six-Arm Study Runner (`resovo bench --study`) | L1 Contract Suite Shipped / Initial L2 Dual-Model Pilot Done | `resovo bench --suite full` (60/60 L1), `resovo bench --study <json>` | L1 verifies kernel invariants only; full multi-rater L2/L3 proof requires larger independent blind sets |
+| 11-Tool Stdio MCP Server (`resovo-mcp`) & Wheel-Bundled Host Skills (`resovo skill`) | Shipped | `tests/test_episodes_and_mcp.py`, `tests/test_v12_memory_and_study.py`, `resovo skill verify` | Host Agent supplies semantic reasoning; bundles 10 skill docs incl. `hypothesis-search`, `synthesis`, `voi-decision`, `decision-calibration` |
+| Sync-First Personal Research Memory, Boundary-Aware Failures, Precision Query & Session Handoff (`resovo memory`) | Shipped | `tests/test_v12_memory_and_study.py`, `tests/test_v13_trust_memory_stats.py` | Classifies receipts live (`REUSABLE` / `RECHECK_REQUIRED` / `INVALIDATED`); never blocks revisiting conditional failures without boundary match |
+| Unified Write Authority (`store.put_primitive`), Evidence-Bound Closure Criteria, Causal Output Provenance & 4-Axis Gate Coverage | Shipped | `tests/test_v13_trust_memory_stats.py` | Shared across CLI, MCP, and Python API (`RESOVO_AGENT_MODE=1`); collaborative local trust boundary |
+| L1 Kernel Contract Suite (`RESOVO-BENCH-60`), Exact-$t$ Paired Six-Arm CLI & Auditable Pilot Study Bundle | L1 Contract Suite Shipped / Auditable L2 Pilot Shipped | `resovo bench --suite full` (60/60 L1), `resovo bench --study docs/studies/v12-dual-model-pilot-20261217/study-scores.json` | Separately tests $G_B$, interaction $G_B-G_A$, and CI-backed retirement; full multi-rater L2/L3 proof requires larger blind sets |

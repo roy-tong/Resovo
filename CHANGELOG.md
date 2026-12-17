@@ -2,6 +2,13 @@
 
 All notable changes to Resovo are documented in this file.
 
+## 1.3.1 — 2026-12-17 (Auditable Study Bundles, DataCite DOI Fallback & Skill Single-Source Cleanup)
+
+### Added & Fixed (RES-309 / RES-310 + Dogfooding Fixes)
+- **Auditable Privacy-Sanitized Study Bundles (`docs/studies/`, RES-309 / RES-310)**: Published reproducible L2 dual-model pilot bundle (`docs/studies/v12-dual-model-pilot-20261217/study-scores.json`, verified via `resovo bench --study` with v1.3 exact-$t$ statistics) and cross-session continuity pilot report (`docs/studies/v13-cross-session-handoff-20261217/README.md`).
+- **Automatic DataCite DOI Fallback (`resovo/literature.py`)**: Added `lookup_doi_datacite()` and automatic Crossref-404 → DataCite fallback in `lookup_doi_crossref()` (with URL-encoding), fixing real-world false negatives on LIPIcs (`10.4230/LIPIcs.*`) and arXiv (`10.48550/arXiv.*`) DOIs discovered during 4-paper dogfooding.
+- **Single-Source Skill Packaging Cleanup**: Removed duplicate tracked `resovo/_skills/` copies (added to `.gitignore`); wheels continue to bundle `skills/resovo/` cleanly via `pyproject.toml` package mapping.
+
 ## 1.3.0 — 2026-12-17 (Memory Validity, Unified Authority, Causal Receipts & Statistical Rigor)
 
 ### Hardened & Added (RES-301 – RES-314)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -198,27 +199,77 @@ def verify_reference_primary(
     return store.put_primitive("evidence", updated)
 
 
-def lookup_doi_crossref(doi: str, timeout_sec: int = 8) -> Dict[str, Any]:
-    """Optional stdlib-only Crossref metadata lookup (never fails offline callers silently)."""
+def lookup_doi_datacite(doi: str, timeout_sec: int = 8) -> Dict[str, Any]:
+    """Optional stdlib-only DataCite metadata lookup (covers LIPIcs, arXiv, Zenodo DOIs)."""
     clean = doi.strip()
-    url = f"https://api.crossref.org/works/{clean}"
-    req = urllib.request.Request(url, headers={"User-Agent": "resovo/1.0 (OVO Lab)"})
+    url = f"https://api.datacite.org/dois/{urllib.parse.quote(clean, safe='')}"
+    req = urllib.request.Request(url, headers={"User-Agent": "resovo/1.3 (OVO Lab)"})
     try:
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
-        msg = payload.get("message", {})
-        titles = msg.get("title") or []
+        attrs = (payload.get("data") or {}).get("attributes") or {}
+        titles = [t.get("title", "") for t in (attrs.get("titles") or []) if isinstance(t, dict)]
         return {
             "found": True,
             "doi": clean,
+            "registry": "datacite",
             "title": titles[0] if titles else "",
-            "type": msg.get("type", ""),
+            "year": attrs.get("publicationYear"),
+            "type": (attrs.get("types") or {}).get("resourceTypeGeneral", ""),
             "status": "PASS",
         }
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         return {
             "found": False,
             "doi": clean,
+            "registry": "datacite",
+            "status": "INDETERMINATE",
+            "error": str(exc),
+        }
+
+
+def lookup_doi_crossref(doi: str, timeout_sec: int = 8, *, fallback_datacite: bool = True) -> Dict[str, Any]:
+    """Optional stdlib-only Crossref (+ DataCite fallback) metadata lookup.
+
+    Falls back to DataCite when Crossref returns HTTP 404 so valid DataCite DOIs
+    (e.g. ``10.4230/LIPIcs.*``, ``10.48550/arXiv.*``) are not falsely rejected.
+    """
+    clean = doi.strip()
+    url = f"https://api.crossref.org/works/{urllib.parse.quote(clean, safe='')}"
+    req = urllib.request.Request(url, headers={"User-Agent": "resovo/1.3 (OVO Lab)"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        msg = payload.get("message", {})
+        titles = msg.get("title") or []
+        issued = (msg.get("issued") or {}).get("date-parts") or [[]]
+        year = issued[0][0] if issued and issued[0] else None
+        return {
+            "found": True,
+            "doi": clean,
+            "registry": "crossref",
+            "title": titles[0] if titles else "",
+            "year": year,
+            "type": msg.get("type", ""),
+            "status": "PASS",
+        }
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404 and fallback_datacite:
+            dc = lookup_doi_datacite(clean, timeout_sec=timeout_sec)
+            if dc.get("found"):
+                return dc
+        return {
+            "found": False,
+            "doi": clean,
+            "registry": "crossref",
+            "status": "INDETERMINATE",
+            "error": str(exc),
+        }
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        return {
+            "found": False,
+            "doi": clean,
+            "registry": "crossref",
             "status": "INDETERMINATE",
             "error": str(exc),
         }
