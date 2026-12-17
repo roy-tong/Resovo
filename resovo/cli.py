@@ -491,6 +491,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("portfolio", help="Portfolio overview and cross-paper overlap check.")
 
     p_econ = sub.add_parser("economics", help="Research Economics cost & value ledger report.")
+    p_econ.add_argument("--execution-usage", default="", help="Also write ovo.execution-usage/1 records for Verovo to this JSON file.")
     p_econ.add_argument("--project", default=None)
 
     # skill bundle management (RES-115)
@@ -914,6 +915,13 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         if args.command == "economics":
             _print(build_economics_report(store, args.project))
+            if getattr(args, "execution_usage", ""):
+                from .economics import export_execution_usage_records
+
+                records = export_execution_usage_records(store, args.project)
+                Path(args.execution_usage).write_text(
+                    json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                )
             return 0
 
         if args.command == "skill":

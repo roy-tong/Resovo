@@ -121,6 +121,22 @@ def record_episode_action(
         return store.put_primitive("episode", updated)
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+
+
+def episode_contract_required() -> bool:
+    """Whether controlled execution needs an Episode contract at all.
+
+    ``RESOVO_REQUIRE_EPISODE=1`` turns the contract on explicitly. In an
+    autonomous agent environment (``RESOVO_AGENT_MODE=1``) the contract is
+    required as well: an agent that simply omits ``episode_id`` must not be
+    able to step around permission boundaries and budgets (RES-171). Human
+    interactive sessions keep the contract optional.
+    """
+    return _env_flag("RESOVO_REQUIRE_EPISODE") or _env_flag("RESOVO_AGENT_MODE")
+
+
 def enforce_episode_guard(
     store: ResearchStore,
     project_id: str,
@@ -134,19 +150,20 @@ def enforce_episode_guard(
 ) -> Optional[Dict[str, Any]]:
     """Enforce Episode permissions and atomic budget across execution entry points (RES-207).
 
-    When ``require_episode=True`` (or ``RESOVO_REQUIRE_EPISODE=1``), calls
-    without an ``episode_id`` are rejected with ``PermissionError``.
+    When ``require_episode=True``, ``RESOVO_REQUIRE_EPISODE=1`` or
+    ``RESOVO_AGENT_MODE=1`` is set, calls without an ``episode_id`` are
+    rejected with ``PermissionError`` before anything executes.
     """
-    strict = require_episode or os.environ.get("RESOVO_REQUIRE_EPISODE", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    strict = require_episode or episode_contract_required()
     if not episode_id:
         if strict:
+            trigger = (
+                "RESOVO_AGENT_MODE=1" if _env_flag("RESOVO_AGENT_MODE")
+                else "RESOVO_REQUIRE_EPISODE is enabled" if _env_flag("RESOVO_REQUIRE_EPISODE")
+                else "the caller requires it"
+            )
             raise PermissionError(
-                f"Episode contract required for '{action}': provide an active episode_id "
-                "(RESOVO_REQUIRE_EPISODE is enabled)."
+                f"Episode contract required for '{action}': provide an active episode_id ({trigger})."
             )
         return None
     with file_lock(store.home / ".resovo-episode.lock"):

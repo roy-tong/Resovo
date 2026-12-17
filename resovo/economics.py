@@ -6,13 +6,16 @@ progress (e.g., repeated prose iterations without closing scientific issues).
 """
 from __future__ import annotations
 
+import hashlib
 import json
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from .capability_log import log_capability, utc_now_iso
 from .store import ResearchStore
 
 SCHEMA_ECONOMICS_REPORT = "resovo.economics-report/1"
+EXECUTION_USAGE_SCHEMA = "ovo.execution-usage/1"
 
 
 def _read_cost_events(store: ResearchStore, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -151,3 +154,98 @@ def build_economics_report(
     }
     log_capability(store.home, "resovo_economics_report", "ok", detail=marginal_signal)
     return report
+
+
+def _usage_key(prefix: str, *parts: Any) -> str:
+    digest = hashlib.sha256("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:16]
+    return "%s:%s" % (prefix, digest)
+
+
+def export_execution_usage_records(store: ResearchStore, project_id: str) -> List[Dict[str, Any]]:
+    """Project Resovo's receipts and cost events into ``ovo.execution-usage/1`` records (CORE-175).
+
+    Quantities only: wall time and tokens carry no price, every record is
+    ``financialized: false``, and Resovo's own gate is recorded as product
+    acceptance ``pending`` so a consumer (Verovo) never mistakes it for buyer
+    verification. Receipts become one record per execution; cost events that
+    carry tokens become one record each, keyed by content so re-exporting is
+    idempotent.
+    """
+    records: List[Dict[str, Any]] = []
+    task_id = "resovo:%s" % project_id
+    for ev_id, ev in store.get_latest_map(project_id, "evidence").items():
+        if ev.get("evidence_class") != "run_receipt":
+            continue
+        meta = ev.get("metadata") or {}
+        duration_ms = int(meta.get("duration_ms") or 0)
+        recorded_at = str(ev.get("recorded_at") or utc_now_iso())
+        try:
+            completed = datetime.fromisoformat(recorded_at)
+        except ValueError:
+            completed = datetime.now().astimezone()
+        started = completed - timedelta(milliseconds=duration_ms)
+        exit_code = meta.get("exit_code")
+        succeeded = exit_code == 0 and str(ev.get("verification_status") or "") == "PASS"
+        command = meta.get("command") or []
+        records.append(
+            {
+                "schema": EXECUTION_USAGE_SCHEMA,
+                "usage_id": _usage_key("resovo-receipt", project_id, ev_id),
+                "task_id": task_id,
+                "run_id": "resovo-episode:%s" % (meta.get("episode_id") or ev_id),
+                "step_id": "receipt:%s" % (str(command[0]) if isinstance(command, list) and command else "command"),
+                "product": "resovo",
+                "occurred_at": recorded_at,
+                "provider": {
+                    "provider_ref": "local-execution",
+                    "capability_id": "resovo.receipt-run",
+                },
+                "resources": {"wall_seconds": round(duration_ms / 1000.0, 3)},
+                "attempts": {"count": 1, "retries": 0, "failures": 0 if succeeded else 1},
+                "timing": {"started_at": started.isoformat(), "completed_at": completed.isoformat()},
+                "outcome": {"status": "succeeded" if succeeded else "failed", "acceptance_state": "pending"},
+                "financialized": False,
+                "cost_refs": [],
+                "evidence_refs": ["resovo-evidence:%s" % ev_id],
+            }
+        )
+
+    for event in _read_cost_events(store, project_id=project_id):
+        tokens_in = int(event.get("tokens_in") or 0)
+        tokens_out = int(event.get("tokens_out") or 0)
+        if not (tokens_in or tokens_out):
+            continue
+        at = str(event.get("at") or utc_now_iso())
+        records.append(
+            {
+                "schema": EXECUTION_USAGE_SCHEMA,
+                "usage_id": _usage_key(
+                    "resovo-cost", project_id, event.get("at"), event.get("category"),
+                    event.get("activity"), event.get("model"), tokens_in, tokens_out,
+                ),
+                "task_id": task_id,
+                "run_id": "resovo-episode:%s" % (event.get("episode_id") or "unscoped"),
+                "step_id": "cost:%s" % (event.get("activity") or event.get("category") or "unknown"),
+                "product": "resovo",
+                "occurred_at": at,
+                "provider": {
+                    "provider_ref": str(event.get("model") or "unspecified-model"),
+                    "capability_id": "resovo.cost-event:%s" % (event.get("category") or "unknown"),
+                },
+                # Token counts are the measured quantity here; wall time is not
+                # captured for a cost event, so the required field is 0 and the
+                # gap is named rather than filled with human minutes.
+                "resources": {
+                    "wall_seconds": 0.0,
+                    "tokens_in": tokens_in,
+                    "tokens_out": tokens_out,
+                },
+                "quantity_notes": {"wall_seconds": "not measured for resovo.cost-event/1"},
+                "attempts": {"count": 1, "retries": 1 if event.get("is_rework") else 0, "failures": 0},
+                "outcome": {"status": "succeeded", "acceptance_state": "pending"},
+                "financialized": False,
+                "cost_refs": [],
+                "evidence_refs": ["resovo-cost-event:%s" % event.get("at")],
+            }
+        )
+    return records
