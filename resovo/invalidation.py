@@ -13,7 +13,7 @@ Implements V3.0 §6.2 and §12.2:
 from __future__ import annotations
 
 from collections import deque
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Set, Tuple
 
 from .capability_log import utc_now_iso
 from .schemas import INVALIDATING_RELATIONS
@@ -151,6 +151,13 @@ def propagate_invalidation(
             store.put_primitive("issue", updated)
             reopened_issues.append(iid)
 
+    # RES-172: coverage. Automatic propagation only follows registered links.
+    # A node that names an impacted id in one of its own fields but has no
+    # registered link to it is an unregistered dependency: surface it instead
+    # of letting it silently keep a stale status.
+    registered = {(lk["source_id"], lk["target_id"]) for lk in links}
+    unregistered = _find_unregistered_dependents(store, project_id, impacted_set, registered)
+
     result = {
         "project_id": project_id,
         "changed_ids": changed_ids,
@@ -161,6 +168,72 @@ def propagate_invalidation(
         "review_flags": review_flags,
         "inferred_candidates": inferred_candidates,
         "ignored_related": ignored_related,
+        "unregistered_dependencies": unregistered,
+        "coverage": {
+            "status": "partial" if unregistered or inferred_candidates else "complete",
+            "impacted_ids": len(impacted_set),
+            "nodes_reached_by_registered_edges": len(visited),
+            "inferred_edges_pending_review": len(inferred_candidates),
+            "unregistered_dependencies": len(unregistered),
+            "boundary": (
+                "complete means every dependent naming an impacted id is reachable through a "
+                "registered deterministic link; partial lists what still needs a human or agent "
+                "to register or clear"
+            ),
+        },
     }
     store._append_event(project_id, "invalidation_propagated", result)
     return result
+
+
+#: Fields on each primitive kind that name other nodes without a Link record.
+_REFERENCE_FIELDS = {
+    "evidence": [("artifact_refs", "list"), ("metadata.claim_ids", "list"), ("metadata.issue_ids", "list")],
+    "issue": [("affected_ids", "list"), ("closure_receipt_ids", "list")],
+    "judgment": [("target_ids", "list")],
+    "claim": [("metadata.artifact_ids", "list")],
+}
+
+
+def _referenced_ids(record: Dict[str, Any], field: str) -> List[str]:
+    if field.startswith("metadata."):
+        container = (record.get("metadata") or {}).get(field.split(".", 1)[1])
+    else:
+        container = record.get(field)
+    if not isinstance(container, list):
+        return []
+    return [str(x) for x in container if isinstance(x, str) and x.strip()]
+
+
+def _find_unregistered_dependents(
+    store: ResearchStore,
+    project_id: str,
+    impacted: Set[str],
+    registered: Set[Tuple[str, str]],
+) -> List[Dict[str, Any]]:
+    found: List[Dict[str, Any]] = []
+    seen = set()
+    for kind, fields in _REFERENCE_FIELDS.items():
+        for node_id, record in store.get_latest_map(project_id, kind).items():
+            if node_id in impacted:
+                continue
+            for field, _ in fields:
+                hits = sorted(set(_referenced_ids(record, field)) & impacted)
+                if not hits:
+                    continue
+                linked = all((node_id, hit) in registered for hit in hits)
+                key = (node_id, field)
+                if linked or key in seen:
+                    continue
+                seen.add(key)
+                found.append(
+                    {
+                        "node_id": node_id,
+                        "kind": kind,
+                        "field": field,
+                        "referenced_ids": hits,
+                        "current_status": str(record.get("status") or record.get("verification_status") or ""),
+                        "action": "register_dependency_or_confirm_independent",
+                    }
+                )
+    return found

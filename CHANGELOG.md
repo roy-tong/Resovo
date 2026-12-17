@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.2 — 2026-12-18
+
+### Added
+
+- **Invalidation coverage (RES-172)**: `propagate_invalidation` lists nodes that name an impacted id without a registered link in `unregistered_dependencies` and reports `coverage.status` (`complete` / `partial`).
+- **Four-axis reference verification (RES-173)**: literature evidence carries `metadata.verification_axes` (`existence`, `metadata`, `full_text`, `claim_support`); a registry lookup sets only existence/metadata and `verify_reference_primary(axes=...)` refuses a `PASS` the axes do not support.
+- **Execution-usage export (CORE-175)**: `resovo economics --execution-usage FILE` writes `ovo.execution-usage/1` records (quantities only, `financialized: false`, product acceptance `pending`) for Verovo.
+
+### Fixed
+
+- **Episode contract required in agent mode (RES-171)**: with `RESOVO_AGENT_MODE=1` (or `RESOVO_REQUIRE_EPISODE=1`) every controlled MCP entry point and the CLI refuse to execute without an active `episode_id` before anything runs.
+
 All notable changes to Resovo are documented in this file.
 
 ## 1.3.1 — 2026-12-17 (Auditable Study Bundles, DataCite DOI Fallback & Skill Single-Source Cleanup)

@@ -8,7 +8,10 @@ V1.1 Security & Trust Enforcement:
 - RES-105: MCP agents CANNOT self-commit ``HUMAN_SIGNED`` judgments. They may
   submit ``PENDING_HUMAN_APPROVAL`` proposals for the human to confirm via
   ``resovo signoff`` or ``resovo approve``.
-- RES-110: When ``episode_id`` is supplied, Episode permissions and budgets
+- RES-110/RES-171: Episode permissions and budgets apply whenever ``episode_id`` is
+  supplied, and are REQUIRED (fail-closed) in agent mode (``RESOVO_AGENT_MODE=1``)
+  or when ``RESOVO_REQUIRE_EPISODE=1``; omitting ``episode_id`` is not a bypass.
+- Original note: when ``episode_id`` is supplied, Episode permissions and budgets
   (``experiment_runs``, ``literature_searches``) are strictly enforced.
 """
 from __future__ import annotations
@@ -253,14 +256,15 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
 
     if name == "resovo_sync_diff":
         pid = args["project_id"]
-        if args.get("episode_id"):
-            enforce_episode_guard(
-                store,
-                pid,
-                args["episode_id"],
-                action="resovo_sync_diff",
-                required_permission="read_research_workspace",
-            )
+        # RES-171: the guard itself decides whether a missing episode_id is
+        # allowed; agent mode requires an Episode contract for every controlled call.
+        enforce_episode_guard(
+            store,
+            pid,
+            args.get("episode_id"),
+            action="resovo_sync_diff",
+            required_permission="read_research_workspace",
+        )
         if args.get("file_a") and args.get("file_b"):
             return diff_files_and_state(
                 store,
@@ -279,14 +283,13 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
     if name == "resovo_record":
         pid = args["project_id"]
         kind = args["kind"]
-        if args.get("episode_id"):
-            enforce_episode_guard(
-                store,
-                pid,
-                args["episode_id"],
-                action=f"resovo_record:{kind}",
-                required_permission="create_artifacts",
-            )
+        enforce_episode_guard(
+            store,
+            pid,
+            args.get("episode_id"),
+            action=f"resovo_record:{kind}",
+            required_permission="create_artifacts",
+        )
         p = dict(args["payload"])
         if kind == "claim":
             requested_status = str(p.get("status", "PROPOSED"))
@@ -432,15 +435,14 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
     if name == "resovo_judgment":
         pid = args["project_id"]
         actor_type = args["actor_type"]
-        if args.get("episode_id"):
-            req_perm = "approve_human_decision" if actor_type == "HUMAN_SIGNED" else "create_artifacts"
-            enforce_episode_guard(
-                store,
-                pid,
-                args["episode_id"],
-                action=f"resovo_judgment:{args['decision_type']}",
-                required_permission=req_perm,
-            )
+        req_perm = "approve_human_decision" if actor_type == "HUMAN_SIGNED" else "create_artifacts"
+        enforce_episode_guard(
+            store,
+            pid,
+            args.get("episode_id"),
+            action=f"resovo_judgment:{args['decision_type']}",
+            required_permission=req_perm,
+        )
         if args.get("propose_human_approval"):
             return store.propose_human_judgment(
                 pid,
@@ -487,14 +489,13 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
 
     if name == "resovo_export":
         pid = args["project_id"]
-        if args.get("episode_id"):
-            enforce_episode_guard(
-                store,
-                pid,
-                args["episode_id"],
-                action=f"resovo_export:{args['format']}",
-                required_permission="create_artifacts",
-            )
+        enforce_episode_guard(
+            store,
+            pid,
+            args.get("episode_id"),
+            action=f"resovo_export:{args['format']}",
+            required_permission="create_artifacts",
+        )
         if args["format"] == "bundle":
             return export_integrity_bundle(store, pid, scope=args.get("scope", "submission_ready"))
         return export_scientific_fact_pack(store, pid)
@@ -502,16 +503,15 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
     if name == "resovo_discover":
         pid = args["project_id"]
         op = args["op"]
-        if args.get("episode_id"):
-            bkey = "literature_searches" if op in ("novelty", "extract_references") else None
-            enforce_episode_guard(
-                store,
-                pid,
-                args["episode_id"],
-                action=f"resovo_discover:{op}",
-                required_permission="create_artifacts",
-                budget_key=bkey,
-            )
+        bkey = "literature_searches" if op in ("novelty", "extract_references") else None
+        enforce_episode_guard(
+            store,
+            pid,
+            args.get("episode_id"),
+            action=f"resovo_discover:{op}",
+            required_permission="create_artifacts",
+            budget_key=bkey,
+        )
         if op == "opportunity":
             return register_opportunity(
                 store,
