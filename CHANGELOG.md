@@ -2,6 +2,15 @@
 
 All notable changes to Resovo are documented in this file.
 
+## 1.2.0 — 2026-12-17 (Research Memory, Discovery/VOI Skills & Paired Six-Arm Study Runner)
+
+### Added & Fixed (RES-214 – RES-220)
+- **Personal Research Memory & Failure-Route Reuse (`resovo/memory.py`, RES-219 / RES-220)**: Added 7-bucket personal research memory projection (`resovo.research-memory/1`: problem, theory, failure, experiment, literature, author, decision) and deterministic cross-session/cross-model handoff briefs (`resovo.session-handoff/1`) via `resovo memory summary|failures|handoff`. New sessions and sibling projects automatically surface already-verified L2 receipts (`already_verified_do_not_repeat`) and historical refuted/stopped dead ends (`cross_project_failure_summary`).
+- **MCP Memory & Handoff Access (Zero Tool Bloat)**: Extended `resovo_status` (`include_handoff`, `include_memory`) and `resovo_portfolio_economics` (`include_cross_project_failures`, `failure_query`) while keeping the MCP surface strictly at 11 tools.
+- **CLI Paired Six-Arm Study Runner (`resovo bench --study <scores.json>`, RES-214 / RES-215)**: Exposed `evaluate_six_arm_study()` directly via CLI so blind multi-model paired task scores can be evaluated reproducibly with paired 95% CIs, difficulty strata, repeat-run variance, and capability retention/retirement verdicts.
+- **Host-Native Scientific Search & VOI Decision Skills (RES-217 / RES-218)**: Added wheel-bundled `skills/resovo/references/hypothesis-search.md` (competing causal mechanism search + minimum discriminating experiments grounded in failure memory) and `skills/resovo/references/voi-decision.md` (portfolio Value-of-Information task allocation with explicit stop rules), verified by `resovo skill verify`.
+- **Elsevier Parenthesized DOI Extraction Fix (`resovo/literature.py`)**: Fixed `DOI_RE` discovered during live 4-paper dogfooding so DOIs containing balanced parentheses (e.g., `10.1016/0022-0531(79)90031-0`) are extracted intact instead of truncated, while still terminating cleanly on Markdown link delimiters.
+
 ## 1.1.1 — 2026-12-16 (Scientific Trust Hardening)
 
 ### Hardened & Fixed (RES-201 – RES-215)

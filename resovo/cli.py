@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import __version__
-from .bench import run_builtin_regression_bench
+from .bench import evaluate_six_arm_study, run_builtin_regression_bench
 from .benchmark_suite import run_full_60_task_benchmark
 from .checkpoints import create_checkpoint, list_checkpoints
 from .discovery import build_novelty_dossier, record_go_no_go, record_mvr_result, register_opportunity
@@ -32,6 +32,7 @@ from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .importer import import_workspace
 from .literature import extract_and_register_references, verify_reference_primary
+from .memory import build_research_memory, build_session_handoff, extract_failure_memory, query_cross_project_failures
 from .portfolio import portfolio_overview
 from .progress import build_progress_report, check_alignment
 from .provenance import build_contribution_provenance_report, record_contribution_step
@@ -490,9 +491,26 @@ def build_parser() -> argparse.ArgumentParser:
     sk_inst.add_argument("--target", required=True, help="Target Host-Agent skills directory.")
     sk_inst.add_argument("--overwrite", action="store_true")
 
+    # memory & cross-session continuity (RES-219 / RES-220)
+    p_mem = sub.add_parser("memory", help="Personal research memory, failure-route reuse, and cross-session handoff.")
+    mem_sub = p_mem.add_subparsers(dest="mem_cmd", required=True)
+    mem_sum = mem_sub.add_parser("summary", help="Build the 7-bucket personal research memory projection.")
+    mem_sum.add_argument("--project", required=True)
+    mem_fail = mem_sub.add_parser("failures", help="Inspect failure memories (project-scoped or cross-project).")
+    mem_fail.add_argument("--project", default=None)
+    mem_fail.add_argument("--query", default="")
+    mem_ho = mem_sub.add_parser("handoff", help="Generate a cross-session / cross-model continuity handoff brief.")
+    mem_ho.add_argument("--project", required=True)
+    mem_ho.add_argument("--no-cross-project", action="store_true")
+
     # bench
-    p_bench = sub.add_parser("bench", help="Run built-in deterministic Resovo regression or 60-task benchmark suite.")
+    p_bench = sub.add_parser("bench", help="Run built-in L1 contract suites or analyze a real paired Six-Arm study.")
     p_bench.add_argument("--suite", choices=("smoke", "full"), default="smoke")
+    p_bench.add_argument(
+        "--study",
+        default=None,
+        help="Path to a blind-scored Six-Arm JSON file to evaluate with paired 95%% CIs (RES-215).",
+    )
 
     return parser
 
@@ -884,7 +902,30 @@ def main(argv: Optional[List[str]] = None) -> int:
                 _print(install_skill(Path(args.target), overwrite=args.overwrite))
             return 0
 
+        if args.command == "memory":
+            if args.mem_cmd == "summary":
+                _print(build_research_memory(store, args.project))
+            elif args.mem_cmd == "failures":
+                if args.project:
+                    _print(extract_failure_memory(store, args.project))
+                else:
+                    _print(query_cross_project_failures(store, query=args.query))
+            elif args.mem_cmd == "handoff":
+                _print(
+                    build_session_handoff(
+                        store,
+                        args.project,
+                        include_cross_project_failures=not args.no_cross_project,
+                    )
+                )
+            return 0
+
         if args.command == "bench":
+            if args.study:
+                raw = json.loads(Path(args.study).read_text(encoding="utf-8"))
+                records = raw if isinstance(raw, list) else (raw.get("task_arm_scores") or raw.get("tasks") or [])
+                _print(evaluate_six_arm_study(records))
+                return 0
             res = run_full_60_task_benchmark() if args.suite == "full" else run_builtin_regression_bench()
             _print(res)
             return 0 if res["verdict"] == "PASS" else 1

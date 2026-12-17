@@ -27,6 +27,7 @@ from .episodes import enforce_episode_guard, finish_episode, record_episode_acti
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .literature import extract_and_register_references
+from .memory import build_research_memory, build_session_handoff, query_cross_project_failures
 from .portfolio import portfolio_overview
 from .progress import build_progress_report, check_alignment
 from .provenance import build_contribution_provenance_report, record_contribution_step
@@ -38,12 +39,14 @@ from .sync import diff_files_and_state, sync_workspace
 MCP_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "resovo_status",
-        "description": "Read Resovo workspace or project status, claim counts, open issues, active episodes, and human decision inbox.",
+        "description": "Read Resovo workspace or project status, claim counts, open issues, active episodes, human decision inbox, and cross-session research memory/handoff.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_id": {"type": "string"},
                 "include_inbox": {"type": "boolean", "default": False},
+                "include_handoff": {"type": "boolean", "default": False},
+                "include_memory": {"type": "boolean", "default": False},
             },
         },
     },
@@ -223,11 +226,13 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "resovo_portfolio_economics",
-        "description": "Summarize cross-paper portfolio health, artifact/claim overlap, and Research Economics cost/value metrics.",
+        "description": "Summarize cross-paper portfolio health, artifact/claim overlap, cross-project failure memory, and Research Economics cost/value metrics.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_id": {"type": "string"},
+                "include_cross_project_failures": {"type": "boolean", "default": False},
+                "failure_query": {"type": "string", "default": ""},
             },
         },
     },
@@ -240,6 +245,10 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
         res = _status_payload(store, pid)
         if pid and args.get("include_inbox"):
             res["inbox"] = _inbox_payload(store, pid)
+        if pid and args.get("include_handoff"):
+            res["handoff"] = build_session_handoff(store, pid)
+        if pid and args.get("include_memory"):
+            res["memory"] = build_research_memory(store, pid)
         return res
 
     if name == "resovo_sync_diff":
@@ -558,10 +567,15 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
 
     if name == "resovo_portfolio_economics":
         pid = args.get("project_id")
-        return {
+        out: Dict[str, Any] = {
             "portfolio": portfolio_overview(store),
             "economics": build_economics_report(store, pid),
         }
+        if args.get("include_cross_project_failures"):
+            out["cross_project_failures"] = query_cross_project_failures(
+                store, query=args.get("failure_query", "")
+            )
+        return out
 
     raise KeyError(f"Unknown MCP tool: {name}")
 

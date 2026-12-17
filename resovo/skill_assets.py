@@ -43,6 +43,8 @@ def verify_skill_bundle() -> Dict[str, Any]:
     required = {
         "SKILL.md",
         "references/discover.md",
+        "references/hypothesis-search.md",
+        "references/voi-decision.md",
         "references/advance.md",
         "references/challenge.md",
         "references/deliver.md",

@@ -19,7 +19,9 @@ from .pdf_text import extract_text_from_file
 from .schemas import Evidence, make_id
 from .store import ResearchStore
 
-DOI_RE = re.compile(r"(10\.\d{4,9}/[^\s,;)\]>\"']+)", re.I)
+# Match DOIs including balanced parentheses (e.g. Elsevier `10.1016/0022-0531(79)90031-0`)
+# while still stopping at Markdown link delimiters like `[ref](https://doi.org/10.1086/262063)`.
+DOI_RE = re.compile(r"(10\.\d{4,9}/(?:[^\s,;()\]>\"']|\([^\s,;()\]>\"']*\))+)", re.I)
 ARXIV_RE = re.compile(r"arXiv:(\d{4}\.\d{4,5}(?:v\d+)?)", re.I)
 REF_HEADER_RE = re.compile(r"(?:^#{1,3}\s+References\b|^\s*References\s*$)", re.I | re.M)
 

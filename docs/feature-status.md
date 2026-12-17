@@ -1,4 +1,4 @@
-# Resovo Feature Status (`v1.1.1`)
+# Resovo Feature Status (`v1.2.0`)
 
 | Capability | Status | Evidence / Verification | Boundary |
 |---|---|---|---|
@@ -15,5 +15,6 @@
 | 3-Axis Human Accountability & Contribution Provenance Ledger (`resovo provenance`) | Shipped | `tests/test_v11_scientific_trust.py`, `resovo bench --suite full` | Separates Author Defense, Independent Verification, and Original Contribution Provenance |
 | Primary-Source Reference Extraction (MD/TEX/TXT/PDF w/ macOS PDFKit & DOI Dedup) | Shipped | `tests/test_literature_and_lock.py`, `tests/test_v11_scientific_trust.py` | Crossref lookup is optional and offline-safe |
 | Portfolio Overview, Cross-Paper Overlap & Research Economics | Shipped | `tests/test_portfolio_economics_bench.py` | Covers registered artifacts and logged cost events |
-| 11-Tool Stdio MCP Server (`resovo-mcp`) & Wheel-Bundled Host Skills (`resovo skill`) | Shipped | `tests/test_episodes_and_mcp.py`, `resovo skill verify` | Host Agent supplies semantic reasoning |
-| L1 Kernel Contract Suite (`RESOVO-BENCH-60`) & Paired Six-Arm Statistics | L1 Contract Suite Shipped / L2–L3 Field Data In Progress | `resovo bench --suite full` (60/60 L1 contract tests PASS) | Verifies kernel invariants only — NOT proof of L2/L3 real-world scientific net gain |
+| 11-Tool Stdio MCP Server (`resovo-mcp`) & Wheel-Bundled Host Skills (`resovo skill`) | Shipped | `tests/test_episodes_and_mcp.py`, `tests/test_v12_memory_and_study.py`, `resovo skill verify` | Host Agent supplies semantic reasoning; includes `hypothesis-search.md` & `voi-decision.md` |
+| Personal Research Memory, Cross-Project Failure Reuse & Session Handoff (`resovo memory`) | Shipped | `tests/test_v12_memory_and_study.py` | Projects typed graph state deterministically; never fabricates unrecorded rationale |
+| L1 Kernel Contract Suite (`RESOVO-BENCH-60`) & CLI Paired Six-Arm Study Runner (`resovo bench --study`) | L1 Contract Suite Shipped / Initial L2 Dual-Model Pilot Done | `resovo bench --suite full` (60/60 L1), `resovo bench --study <json>` | L1 verifies kernel invariants only; full multi-rater L2/L3 proof requires larger independent blind sets |

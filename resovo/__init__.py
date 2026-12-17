@@ -6,7 +6,7 @@ Antigravity, and future agents.
 """
 from __future__ import annotations
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 __product__ = "resovo"
 
 __all__ = ["__version__", "__product__"]

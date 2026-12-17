@@ -25,6 +25,8 @@ SCHEMA_EPISODE = "resovo.episode/1"
 SCHEMA_CHECKPOINT = "resovo.checkpoint/1"
 SCHEMA_FACT_PACK = "resovo.scientific-fact-pack/1"
 SCHEMA_GATE_REPORT = "resovo.gate-report/1"
+SCHEMA_RESEARCH_MEMORY = "resovo.research-memory/1"
+SCHEMA_SESSION_HANDOFF = "resovo.session-handoff/1"
 
 CAPTURE_STATUSES = ("CAPTURED", "UNCAPTURED_LEGACY", "RECONSTRUCTED")
 
