@@ -6,7 +6,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Status:** `v1.1.1` (OVO Lab Founder Self-Use Track — Scientific Trust Hardening). Core kernel, strict proposal-vs-verification separation, paper-scoped closure gates, pure historical checkpoints, 3-way progress, paired 95% CI six-arm statistics, and L1 60-task kernel contract suite are shipped; L2/L3 real-task multi-model effectiveness validation is in progress, and Resovo gate passes do not substitute for human peer review.
+> **Status:** `v1.2.0` (OVO Lab Founder Self-Use Track — Scientific Trust, Research Memory & Live Study Validation). Core kernel, proposal-vs-verification separation, paper-scoped closure gates, pure historical checkpoints, 3-way progress, Personal Research Memory (`resovo memory`), wheel-bundled Hypothesis Search & VOI Decision skills, CLI paired Six-Arm study runner (`resovo bench --study`), and L1 60-task kernel contract suite are shipped; initial 4-task dual-model paired trials are complete while broader multi-rater L2/L3 studies continue. Resovo gate passes never substitute for human peer review.
 
 ---
 
