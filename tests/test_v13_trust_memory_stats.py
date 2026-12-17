@@ -325,6 +325,59 @@ class TestV13TrustMemoryStats(unittest.TestCase):
         mem = build_research_memory(self.store, "p1")
         self.assertTrue(any(d["decision_type"] == "voi_calibration" for d in mem["decision_memory"]))
 
+    def test_res309_study_bundle_and_datacite_doi_fallback(self) -> None:
+        import io
+        import json
+        import urllib.error
+        from unittest.mock import patch
+
+        from resovo.literature import lookup_doi_crossref
+
+        # 1. Crossref 404 -> automatic DataCite fallback succeeds on LIPIcs / arXiv DOIs
+        datacite_json = json.dumps(
+            {
+                "data": {
+                    "attributes": {
+                        "titles": [{"title": "Hitting and Covering Affine Families"}],
+                        "publicationYear": 2025,
+                        "types": {"resourceTypeGeneral": "ConferencePaper"},
+                    }
+                }
+            }
+        ).encode("utf-8")
+
+        class _FakeResp:
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return datacite_json
+
+        def _fake_urlopen(req, timeout=8):  # type: ignore[no-untyped-def]
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "api.crossref.org" in url:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+            return _FakeResp()
+
+        with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+            res = lookup_doi_crossref("10.4230/LIPIcs.MFCS.2025.33")
+        self.assertTrue(res["found"])
+        self.assertEqual(res["registry"], "datacite")
+        self.assertEqual(res["status"], "PASS")
+        self.assertEqual(res["year"], 2025)
+
+        # 2. Auditable Study Bundle reproduces cleanly via `evaluate_six_arm_study`
+        bundle = Path(__file__).resolve().parents[1] / "docs" / "studies" / "v12-dual-model-pilot-20261217" / "study-scores.json"
+        self.assertTrue(bundle.is_file(), f"Missing auditable study bundle: {bundle}")
+        raw = json.loads(bundle.read_text(encoding="utf-8"))
+        study = evaluate_six_arm_study(raw["tasks"])
+        self.assertEqual(study["tasks_evaluated"], 4)
+        self.assertEqual(study["next_model_gain_verdict"], "CONFIRMED_POSITIVE_NET_GAIN")
+        self.assertEqual(study["boat_scaling_interaction_verdict"], "INCONCLUSIVE_INTERACTION_CI_INCLUDES_ZERO")
+
 
 if __name__ == "__main__":
     unittest.main()

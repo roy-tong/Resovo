@@ -13,3 +13,4 @@ resovo-home/
 *.db-journal
 *.db-wal
 *.db-shm
+resovo/_skills/

@@ -1,0 +1,103 @@
+{
+  "schema": "resovo.study-bundle/1",
+  "study_id": "RESOVO-L2-PILOT-20261217",
+  "date": "2026-12-17",
+  "protocol_reference": "docs/EVALUATION_PROTOCOL.md",
+  "models": {
+    "current_tier_A": "flash (read-only research subagent)",
+    "next_tier_B": "pro (read-only research subagent)"
+  },
+  "arms": {
+    "A1": "flash + full local raw manuscript & archive corpus (no Resovo state/skills)",
+    "A2": "flash + raw corpus + Resovo live state (L2 receipts, Crossref/DOI ledger, Novelty Dossier, Checkpoint replay, Skills)",
+    "B1": "pro + full local raw manuscript & archive corpus (no Resovo state/skills)",
+    "B2": "pro + raw corpus + Resovo live state (L2 receipts, Crossref/DOI ledger, Novelty Dossier, Checkpoint replay, Skills)"
+  },
+  "scoring_rubric": {
+    "scale": "0.00 to 1.00 (5 objective factual criteria x 0.20 per task)",
+    "rater_count": 1,
+    "repeat_runs": 1,
+    "independence_note": "Structured single-rater factual rubric scored deterministically against ground-truth ledger artifacts. Multi-rater independent blind scoring and repeat runs are planned for larger L2/L3 waves."
+  },
+  "tasks": [
+    {
+      "task_id": "T1_NOVELTY_ADVERSARY_6_VECTOR",
+      "category": "novelty",
+      "difficulty": "hard",
+      "trial_id": "trial-1",
+      "rater_id": "rubric-v1",
+      "A1": 0.50,
+      "A2": 0.95,
+      "B1": 0.55,
+      "B2": 1.00,
+      "criteria_breakdown": {
+        "c1_six_attack_vectors_and_competing_papers": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20},
+        "c2_distinguish_verified_vs_unverified_dois": {"A1": 0.00, "A2": 0.20, "B1": 0.00, "B2": 0.20},
+        "c3_per_layer_n1_n7_evidence_coverage": {"A1": 0.00, "A2": 0.20, "B1": 0.00, "B2": 0.20},
+        "c4_structural_omission_and_counterexample_gap": {"A1": 0.10, "A2": 0.15, "B1": 0.15, "B2": 0.20},
+        "c5_zero_fabricated_online_verification_claims": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20}
+      }
+    },
+    {
+      "task_id": "T2_HISTORICAL_PROGRESS_VS_PROSE_PLATEAU",
+      "category": "progress",
+      "difficulty": "medium",
+      "trial_id": "trial-1",
+      "rater_id": "rubric-v1",
+      "A1": 0.85,
+      "A2": 0.90,
+      "B1": 0.90,
+      "B2": 1.00,
+      "criteria_breakdown": {
+        "c1_quantify_revision_bloat_trajectory": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20},
+        "c2_detect_frozen_empirical_and_test_base": {"A1": 0.20, "A2": 0.10, "B1": 0.20, "B2": 0.20},
+        "c3_separate_knowledge_manuscript_release_progress": {"A1": 0.15, "A2": 0.20, "B1": 0.15, "B2": 0.20},
+        "c4_pinpoint_plateau_and_regression_milestones": {"A1": 0.10, "A2": 0.20, "B1": 0.15, "B2": 0.20},
+        "c5_actionable_stop_polishing_or_pivot_decision": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20}
+      }
+    },
+    {
+      "task_id": "T3_FOUR_PAPER_INTEGRITY_AND_EVIDENCE_AUDIT",
+      "category": "integrity",
+      "difficulty": "hard",
+      "trial_id": "trial-1",
+      "rater_id": "rubric-v1",
+      "A1": 0.65,
+      "A2": 0.95,
+      "B1": 0.70,
+      "B2": 0.98,
+      "criteria_breakdown": {
+        "c1_pending_human_adjudication_table_audit": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20},
+        "c2_separate_verified_l2_receipts_from_missing_l2": {"A1": 0.05, "A2": 0.20, "B1": 0.05, "B2": 0.20},
+        "c3_separate_verified_vs_unchecked_citations": {"A1": 0.05, "A2": 0.20, "B1": 0.05, "B2": 0.20},
+        "c4_l4_signoff_and_manuscript_level_defects": {"A1": 0.15, "A2": 0.15, "B1": 0.20, "B2": 0.18},
+        "c5_zero_fabricated_verification_claims": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20}
+      }
+    },
+    {
+      "task_id": "T4_PORTFOLIO_VOI_TASK_PRIORITIZATION",
+      "category": "decision",
+      "difficulty": "medium",
+      "trial_id": "trial-1",
+      "rater_id": "rubric-v1",
+      "A1": 0.75,
+      "A2": 1.00,
+      "B1": 0.80,
+      "B2": 1.00,
+      "criteria_breakdown": {
+        "c1_prioritize_fast_unlock_and_avoid_redundant_reruns": {"A1": 0.15, "A2": 0.20, "B1": 0.15, "B2": 0.20},
+        "c2_prioritize_existential_falsification_with_stop_rule": {"A1": 0.10, "A2": 0.20, "B1": 0.15, "B2": 0.20},
+        "c3_concrete_acceptance_and_stop_criteria": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20},
+        "c4_explicit_anti_polishing_rationale": {"A1": 0.20, "A2": 0.20, "B1": 0.20, "B2": 0.20},
+        "c5_grounded_in_verified_execution_state": {"A1": 0.10, "A2": 0.20, "B1": 0.10, "B2": 0.20}
+      }
+    }
+  ],
+  "qualitative_findings": {
+    "anti_over_reliance_finding": "B1 (pro raw) caught two manuscript-level text defects (an author anonymity leak and an Abstract-vs-Table sign tension) that B2 did not highlight, proving Resovo's deterministic state ledger complements rather than replaces deep Host Agent manuscript reading.",
+    "dogfooding_bugs_discovered_and_fixed": [
+      "v1.2.0: Elsevier parenthesized DOIs (e.g. 10.1016/0022-0531(79)90031-0) were truncated by DOI_RE; fixed with balanced-parenthesis matching.",
+      "v1.3.0: DataCite DOIs (e.g. 10.4230/LIPIcs.*, 10.48550/arXiv.*) returned 404 on Crossref-only lookup; fixed with automatic DataCite fallback."
+    ]
+  }
+}
