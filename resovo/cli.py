@@ -25,14 +25,26 @@ from . import __version__
 from .bench import evaluate_six_arm_study, run_builtin_regression_bench
 from .benchmark_suite import run_full_60_task_benchmark
 from .checkpoints import create_checkpoint, list_checkpoints
-from .discovery import build_novelty_dossier, record_go_no_go, record_mvr_result, register_opportunity
+from .discovery import (
+    build_novelty_dossier,
+    record_go_no_go,
+    record_mvr_result,
+    record_voi_calibration,
+    register_opportunity,
+)
 from .economics import build_economics_report
 from .episodes import finish_episode, record_episode_action, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .importer import import_workspace
 from .literature import extract_and_register_references, verify_reference_primary
-from .memory import build_research_memory, build_session_handoff, extract_failure_memory, query_cross_project_failures
+from .memory import (
+    build_research_memory,
+    build_session_handoff,
+    extract_failure_memory,
+    query_cross_project_failures,
+    query_research_memory,
+)
 from .portfolio import portfolio_overview
 from .progress import build_progress_report, check_alignment
 from .provenance import build_contribution_provenance_report, record_contribution_step
@@ -179,17 +191,16 @@ def _inbox_payload(store: ResearchStore, project_id: str) -> Dict[str, Any]:
 
 
 def _confirm_human_entry(confirm_flag: bool, prompt_text: str) -> str:
-    """Verify independent human confirmation via interactive TTY or explicit flag (RES-203).
+    """Verify independent human confirmation via interactive TTY or explicit flag (RES-203 / RES-303).
 
-    Blocks ``--confirm-human`` when ``RESOVO_AGENT_MODE=1`` is set in the environment,
-    and notes collaborative local trust boundaries clearly.
+    Blocks ANY confirmation path when ``RESOVO_AGENT_MODE=1`` is set in the environment.
     """
+    if os.environ.get("RESOVO_AGENT_MODE", "").strip().lower() in ("1", "true", "yes"):
+        raise PermissionError(
+            "Autonomous agent environment (RESOVO_AGENT_MODE=1) cannot commit human confirmation. "
+            "Queue a PENDING_HUMAN_APPROVAL proposal and let the human confirm in an independent terminal."
+        )
     if confirm_flag:
-        if os.environ.get("RESOVO_AGENT_MODE", "").strip().lower() in ("1", "true", "yes"):
-            raise PermissionError(
-                "Autonomous agent environment (RESOVO_AGENT_MODE=1) cannot use --confirm-human. "
-                "Queue a PENDING_HUMAN_APPROVAL proposal and let the human confirm interactively."
-            )
         return "cli_confirmed"
     if sys.stdin is not None and sys.stdin.isatty():
         answer = input(f"{prompt_text}\nType 'SIGN' to confirm human accountability: ").strip()
@@ -499,9 +510,16 @@ def build_parser() -> argparse.ArgumentParser:
     mem_fail = mem_sub.add_parser("failures", help="Inspect failure memories (project-scoped or cross-project).")
     mem_fail.add_argument("--project", default=None)
     mem_fail.add_argument("--query", default="")
-    mem_ho = mem_sub.add_parser("handoff", help="Generate a cross-session / cross-model continuity handoff brief.")
+    mem_fail.add_argument("--reason-type", default="")
+    mem_q = mem_sub.add_parser("query", help="Precision item-level research memory retrieval (RES-311).")
+    mem_q.add_argument("--query", required=True)
+    mem_q.add_argument("--project", default=None)
+    mem_q.add_argument("--bucket", action="append", default=None)
+    mem_q.add_argument("--limit", type=int, default=20)
+    mem_ho = mem_sub.add_parser("handoff", help="Generate a sync-verified cross-session continuity handoff brief.")
     mem_ho.add_argument("--project", required=True)
     mem_ho.add_argument("--no-cross-project", action="store_true")
+    mem_ho.add_argument("--no-sync", action="store_true")
 
     # bench
     p_bench = sub.add_parser("bench", help="Run built-in L1 contract suites or analyze a real paired Six-Arm study.")
@@ -645,6 +663,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                     )
                 )
             elif args.kind == "judgment":
+                if args.actor_type == "HUMAN_SIGNED":
+                    channel = _confirm_human_entry(
+                        False,
+                        f"Recording HUMAN_SIGNED judgment in '{args.project}' as '{args.actor_name}': {args.summary}",
+                    )
+                else:
+                    channel = "kernel_api"
                 j = Judgment(
                     id=make_id("JDG"),
                     project_id=args.project,
@@ -655,7 +680,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     rationale=args.rationale,
                     target_ids=args.target,
                     human_contribution_level=args.level,
-                    confirmation_channel="cli_confirmed",
+                    confirmation_channel=channel,
                 )
                 _print(store.put_primitive("judgment", j.to_dict()))
             elif args.kind == "constitution-amend":
@@ -909,13 +934,28 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if args.project:
                     _print(extract_failure_memory(store, args.project))
                 else:
-                    _print(query_cross_project_failures(store, query=args.query))
+                    _print(
+                        query_cross_project_failures(
+                            store, query=args.query, reason_type=args.reason_type
+                        )
+                    )
+            elif args.mem_cmd == "query":
+                _print(
+                    query_research_memory(
+                        store,
+                        query=args.query,
+                        project_id=args.project,
+                        buckets=args.bucket,
+                        limit=args.limit,
+                    )
+                )
             elif args.mem_cmd == "handoff":
                 _print(
                     build_session_handoff(
                         store,
                         args.project,
                         include_cross_project_failures=not args.no_cross_project,
+                        auto_sync=not args.no_sync,
                     )
                 )
             return 0

@@ -58,51 +58,75 @@ def compute_six_arm_gains(
     }
 
 
-def _paired_ci_95(diffs: List[float]) -> Dict[str, Any]:
-    """Compute paired mean, standard error, and 95% confidence interval (RES-215)."""
+def _t_crit_95(df: int) -> float:
+    """Two-tailed 95% Student-t critical value (exact table df=1..30 + Cornish-Fisher df>30; RES-305)."""
+    exact = {
+        1: 12.7062, 2: 4.3027, 3: 3.1824, 4: 2.7764, 5: 2.5706,
+        6: 2.4469, 7: 2.3646, 8: 2.3060, 9: 2.2622, 10: 2.2281,
+        11: 2.2010, 12: 2.1788, 13: 2.1604, 14: 2.1448, 15: 2.1314,
+        16: 2.1199, 17: 2.1098, 18: 2.1009, 19: 2.0930, 20: 2.0860,
+        21: 2.0796, 22: 2.0739, 23: 2.0687, 24: 2.0639, 25: 2.0595,
+        26: 2.0555, 27: 2.0518, 28: 2.0484, 29: 2.0452, 30: 2.0423,
+    }
+    if df <= 0:
+        return 12.7062
+    if df in exact:
+        return exact[df]
+    # Cornish-Fisher expansion around z_0.975 = 1.959964 (accurate to <1e-4 for df > 30)
+    z = 1.959963984540054
+    return z + (z**3 + z) / (4.0 * df) + (5.0 * z**5 + 16.0 * z**3 + 3.0 * z) / (96.0 * df * df)
+
+
+def _paired_ci_95(diffs: List[float], *, min_meaningful_gain: float = 0.0) -> Dict[str, Any]:
+    """Compute paired mean, standard error, and exact-t 95% confidence interval (RES-215 / RES-305)."""
     n = len(diffs)
     mean = sum(diffs) / n if n else 0.0
     if n < 2:
         return {
             "n": n,
+            "df": 0,
+            "t_crit": None,
             "mean": round(mean, 4),
             "std": 0.0,
             "ci95_low": round(mean, 4),
             "ci95_high": round(mean, 4),
             "significant_positive": False,
+            "significant_above_min_gain": False,
             "significant_non_positive": False,
         }
     var = sum((x - mean) ** 2 for x in diffs) / (n - 1)
     std = math.sqrt(var)
     se = std / math.sqrt(n)
-    # Conservative t-multiplier for small n (df=n-1), approaching 1.96 for large n
-    t_crit_table = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228}
-    t_crit = t_crit_table.get(n - 1, 2.093 if n <= 20 else 1.96)
+    df = n - 1
+    t_crit = _t_crit_95(df)
     margin = t_crit * se
     lo = mean - margin
     hi = mean + margin
     return {
         "n": n,
+        "df": df,
+        "t_crit": round(t_crit, 4),
         "mean": round(mean, 4),
         "std": round(std, 4),
         "ci95_low": round(lo, 4),
         "ci95_high": round(hi, 4),
         "significant_positive": lo > 0.0,
-        "significant_non_positive": hi <= 0.0,
+        "significant_above_min_gain": lo > min_meaningful_gain,
+        "significant_non_positive": hi <= min_meaningful_gain,
     }
 
 
 def evaluate_six_arm_study(
     task_arm_scores: List[Dict[str, Any]],
+    *,
+    min_meaningful_gain: float = 0.0,
 ) -> Dict[str, Any]:
-    """Aggregate blind multi-model Six-Arm evaluation records with paired 95% CI, repeats & rater agreement (RES-215).
+    """Aggregate blind multi-model Six-Arm evaluation with separated statistical tests (RES-305).
 
-    Each record contains ``task_id``, ``category``, and numeric scores ``A1``,
-    ``A2``, ``B1``, ``B2`` (optionally ``difficulty``, ``trial_id``/``seed``,
-    ``rater_id``, ``human_minutes_A1``, ``human_minutes_A2``). Multiple trials or
-    raters for the same ``task_id`` are aggregated before computing paired
-    task-level 95% confidence intervals, while inter-rater agreement and
-    repeat-trial stability are reported explicitly.
+    Tests three distinct hypotheses separately (never conflating G_B > 0 with Boat scaling):
+    1. ``next_model_gain_verdict``: does stronger-model net gain G_B exceed ``min_meaningful_gain``?
+    2. ``boat_scaling_interaction_verdict``: does interaction I = G_B - G_A strictly exceed 0 (via CI on I)?
+    3. ``retirement_verdict`` / ``retirement_candidates``: only flags retirement when CI upper bound <= ``min_meaningful_gain``.
     """
     if not task_arm_scores:
         raise ValueError("task_arm_scores must be a non-empty list.")
@@ -110,7 +134,6 @@ def evaluate_six_arm_study(
     def _mean(vals: List[float]) -> float:
         return round(sum(vals) / len(vals), 4) if vals else 0.0
 
-    # Group by task_id for repeat-seed / multi-rater aggregation & agreement metrics
     by_task: Dict[str, List[Dict[str, Any]]] = {}
     for row in task_arm_scores:
         tid = str(row.get("task_id") or f"row_{len(by_task)}")
@@ -142,30 +165,61 @@ def evaluate_six_arm_study(
             entry["human_minutes_A2"] = _mean(t2_vals)
         task_agg.append(entry)
 
-        # Inter-rater agreement across distinct rater_ids on the same task
-        raters = {str(r.get("rater_id")) for r in rows if r.get("rater_id")}
-        if len(raters) >= 2:
-            a2_vals = [float(r["A2"]) for r in rows]
-            rater_diffs.append(max(a2_vals) - min(a2_vals))
-        elif len(rows) >= 2:
-            diffs_t = [float(r["A2"]) - float(r["A1"]) for r in rows]
-            repeat_stds.append(_paired_ci_95(diffs_t)["std"])
+        # RES-305: Strictly separate inter-rater spread (same task + same trial_id) from repeat-trial std (same task + same rater_id)
+        by_trial: Dict[str, List[Dict[str, Any]]] = {}
+        by_rater: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            tr = str(r.get("trial_id") or r.get("seed") or "default_trial")
+            rt = str(r.get("rater_id") or "default_rater")
+            by_trial.setdefault(tr, []).append(r)
+            by_rater.setdefault(rt, []).append(r)
+
+        for _, t_rows in by_trial.items():
+            distinct_raters = {str(r.get("rater_id")) for r in t_rows if r.get("rater_id")}
+            if len(distinct_raters) >= 2:
+                vals = [float(r["A2"]) for r in t_rows]
+                rater_diffs.append(max(vals) - min(vals))
+
+        for _, r_rows in by_rater.items():
+            if len(r_rows) >= 2:
+                diffs_t = [float(r["A2"]) - float(r["A1"]) for r in r_rows]
+                repeat_stds.append(_paired_ci_95(diffs_t)["std"])
 
     a1_all = [r["A1"] for r in task_agg]
     a2_all = [r["A2"] for r in task_agg]
     b1_all = [r["B1"] for r in task_agg]
     b2_all = [r["B2"] for r in task_agg]
     overall = compute_six_arm_gains(_mean(a1_all), _mean(a2_all), _mean(b1_all), _mean(b2_all))
-    ci_current = _paired_ci_95([r["A2"] - r["A1"] for r in task_agg])
-    ci_next = _paired_ci_95([r["B2"] - r["B1"] for r in task_agg])
+    ci_current = _paired_ci_95([r["A2"] - r["A1"] for r in task_agg], min_meaningful_gain=min_meaningful_gain)
+    ci_next = _paired_ci_95([r["B2"] - r["B1"] for r in task_agg], min_meaningful_gain=min_meaningful_gain)
     ci_interaction = _paired_ci_95([(r["B2"] - r["B1"]) - (r["A2"] - r["A1"]) for r in task_agg])
 
-    def _stat_verdict(ci: Dict[str, Any], raw_class: str) -> str:
+    def _gain_verdict(ci: Dict[str, Any]) -> str:
         if ci["n"] < 2:
             return "INCONCLUSIVE_INSUFFICIENT_TASKS"
-        if ci["significant_positive"]:
-            return f"CONFIRMED_{raw_class}"
+        if ci["significant_above_min_gain"]:
+            return "CONFIRMED_POSITIVE_NET_GAIN"
         if ci["significant_non_positive"]:
+            return "CONFIRMED_NON_POSITIVE_OR_BELOW_THRESHOLD"
+        return "INCONCLUSIVE_CI_INCLUDES_THRESHOLD"
+
+    def _interaction_verdict(ci_int: Dict[str, Any]) -> str:
+        if ci_int["n"] < 2:
+            return "INCONCLUSIVE_INSUFFICIENT_TASKS"
+        if ci_int["significant_positive"]:
+            return "CONFIRMED_POSITIVE_SCALING_INTERACTION"
+        if ci_int["significant_non_positive"]:
+            return "NON_POSITIVE_SCALING_INTERACTION"
+        return "INCONCLUSIVE_INTERACTION_CI_INCLUDES_ZERO"
+
+    def _combined_verdict(ci_b: Dict[str, Any], ci_int: Dict[str, Any]) -> str:
+        if ci_b["n"] < 2:
+            return "INCONCLUSIVE_INSUFFICIENT_TASKS"
+        if ci_b["significant_above_min_gain"] and ci_int["significant_positive"]:
+            return "CONFIRMED_BOAT_SCALES_WITH_MODEL"
+        if ci_b["significant_above_min_gain"]:
+            return "CONFIRMED_DURABLE_FLOOR_VALUE"
+        if ci_b["significant_non_positive"]:
             return "CONFIRMED_CANDIDATE_FOR_CAPABILITY_RETIREMENT"
         return "INCONCLUSIVE_CI_INCLUDES_ZERO"
 
@@ -184,14 +238,20 @@ def evaluate_six_arm_study(
             _mean([r["B1"] for r in rows]),
             _mean([r["B2"] for r in rows]),
         )
-        cat_ci_next = _paired_ci_95([r["B2"] - r["B1"] for r in rows])
+        cat_ci_next = _paired_ci_95([r["B2"] - r["B1"] for r in rows], min_meaningful_gain=min_meaningful_gain)
+        cat_ci_int = _paired_ci_95([(r["B2"] - r["B1"]) - (r["A2"] - r["A1"]) for r in rows])
+        cat_verdict = _combined_verdict(cat_ci_next, cat_ci_int)
         by_category[cat] = {
             "count": len(rows),
             **gains,
             "ci95_g_next": cat_ci_next,
-            "statistical_verdict": _stat_verdict(cat_ci_next, gains["classification"]),
+            "ci95_interaction": cat_ci_int,
+            "next_model_gain_verdict": _gain_verdict(cat_ci_next),
+            "boat_scaling_interaction_verdict": _interaction_verdict(cat_ci_int),
+            "statistical_verdict": cat_verdict,
         }
-        if gains["classification"] == "CANDIDATE_FOR_CAPABILITY_RETIREMENT":
+        # RES-305: Only flag retirement when CI evidence confirms non-positive/below-threshold gain (not noisy point estimate)
+        if cat_ci_next["n"] >= 2 and cat_ci_next["significant_non_positive"]:
             retire_candidates.append(cat)
 
     by_difficulty: Dict[str, Any] = {}
@@ -221,6 +281,7 @@ def evaluate_six_arm_study(
         "schema": "resovo.six-arm-study/1",
         "tasks_evaluated": len(task_agg),
         "raw_records_count": len(task_arm_scores),
+        "min_meaningful_gain": min_meaningful_gain,
         "means": {
             "A1_raw_current": _mean(a1_all),
             "A2_resovo_current": _mean(a2_all),
@@ -233,14 +294,16 @@ def evaluate_six_arm_study(
             "g_next": ci_next,
             "interaction_gain": ci_interaction,
         },
-        "statistical_verdict": _stat_verdict(ci_next, overall["classification"]),
+        "next_model_gain_verdict": _gain_verdict(ci_next),
+        "boat_scaling_interaction_verdict": _interaction_verdict(ci_interaction),
+        "statistical_verdict": _combined_verdict(ci_next, ci_interaction),
         "inter_rater_mean_spread": _mean(rater_diffs) if rater_diffs else None,
         "repeat_trial_mean_std": _mean(repeat_stds) if repeat_stds else None,
         "by_category": by_category,
         "by_difficulty": by_difficulty,
         "retirement_candidates": retire_candidates,
         "human_time_reduction_pct_vs_A1": time_reduction_pct,
-        "boundary": "Paired gains compare Host+Resovo (A2/B2) strictly against Host+FullRawWorkspace (A1/B1); capability retention/retirement requires 95% CI excluding 0.",
+        "boundary": "Separately tests next-model net gain G_B, Boat-scaling interaction G_B-G_A, and retirement via exact-t paired 95% CIs.",
     }
 
 

@@ -59,6 +59,7 @@ def run_receipt(
     manuscript_id: str = "",
     implementation_independence: str = "same_codebase",
     data_independence: str = "declared_inputs",
+    allow_untouched_outputs: bool = False,
 ) -> Dict[str, Any]:
     """Execute ``command`` and persist a deterministic L2 RunReceipt Evidence node."""
     meta = store.get_project(project_id)
@@ -97,6 +98,18 @@ def run_receipt(
         else:
             missing_inputs.append(_rel_key(p, ws))
 
+    # RES-307: Snapshot pre-run output fingerprints to prove causal association (prevent stale output reuse)
+    pre_outputs: Dict[str, Dict[str, Any]] = {}
+    for f in output_files or []:
+        p = f.resolve()
+        key = _rel_key(p, ws)
+        if p.is_file():
+            st = p.stat()
+            pre_sha, _ = sha256_file(p)
+            pre_outputs[key] = {"exists": True, "mtime_ns": st.st_mtime_ns, "size": st.st_size, "sha256": pre_sha}
+        else:
+            pre_outputs[key] = {"exists": False, "mtime_ns": None, "size": None, "sha256": None}
+
     t0 = time.monotonic()
     timed_out = False
     if missing_inputs:
@@ -124,13 +137,30 @@ def run_receipt(
     duration_ms = int((time.monotonic() - t0) * 1000)
 
     output_digests: Dict[str, str] = {}
+    output_provenance: Dict[str, str] = {}
     missing_outputs: List[str] = []
+    stale_outputs: List[str] = []
     for f in output_files or []:
         p = f.resolve()
+        key = _rel_key(p, ws)
+        pre = pre_outputs.get(key, {"exists": False, "mtime_ns": None, "sha256": None})
         if p.is_file():
-            output_digests[_rel_key(p, ws)], _ = sha256_file(p)
+            post_sha, _ = sha256_file(p)
+            post_mtime = p.stat().st_mtime_ns
+            output_digests[key] = post_sha
+            if not pre["exists"]:
+                output_provenance[key] = "created_fresh"
+            elif post_sha != pre["sha256"]:
+                output_provenance[key] = "rewritten_updated"
+            elif post_mtime != pre["mtime_ns"]:
+                output_provenance[key] = "rewritten_deterministic_same_hash"
+            else:
+                output_provenance[key] = "stale_untouched"
+                if not allow_untouched_outputs:
+                    stale_outputs.append(key)
         else:
-            missing_outputs.append(_rel_key(p, ws))
+            missing_outputs.append(key)
+            output_provenance[key] = "missing"
 
     ev_id = make_id("RCPT")
     receipts_dir = store.project_dir(project_id) / "receipts"
@@ -139,15 +169,21 @@ def run_receipt(
     log_body = (
         f"$ {' '.join(command)}\n"
         f"exit_code={returncode} duration_ms={duration_ms} timed_out={timed_out} "
-        f"missing_inputs={missing_inputs} missing_outputs={missing_outputs}\n"
+        f"missing_inputs={missing_inputs} missing_outputs={missing_outputs} stale_outputs={stale_outputs}\n"
         f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}\n"
     )
     log_file.write_text(log_body, encoding="utf-8")
 
-    # RES-211: Missing declared inputs or outputs MUST FAIL the receipt (never falsely PASS)
+    # RES-211 & RES-307: Missing declared inputs/outputs OR stale untouched pre-existing outputs MUST FAIL
     ver_status = (
         "PASS"
-        if (returncode == 0 and not timed_out and not missing_inputs and not missing_outputs)
+        if (
+            returncode == 0
+            and not timed_out
+            and not missing_inputs
+            and not missing_outputs
+            and not stale_outputs
+        )
         else "FAIL"
     )
     ver_auth = (
@@ -192,8 +228,10 @@ def run_receipt(
             "stderr_tail": stderr[-800:],
             "input_digests": input_digests,
             "output_digests": output_digests,
+            "output_provenance": output_provenance,
             "missing_inputs": missing_inputs,
             "missing_outputs": missing_outputs,
+            "stale_outputs": stale_outputs,
             "input_artifact_ids": input_artifact_ids,
             "claim_ids": list(claim_ids or []),
             "issue_ids": list(issue_ids or []),
@@ -201,7 +239,7 @@ def run_receipt(
             "log_rel_path": f"receipts/{ev_id}.log",
         },
     )
-    record = store.put_primitive("evidence", ev.to_dict())
+    record = store.put_primitive("evidence", ev.to_dict(), caller_channel="trusted_kernel")
 
     # RES-107: Auto-link RCPT --computed_from--> each input Artifact so edits auto-expire RCPT
     input_links: List[str] = []
@@ -215,7 +253,7 @@ def run_receipt(
             confidence="registered_deterministic",
             note="Auto-linked experiment input by resovo receipt runner",
         )
-        store.put_primitive("link", lk.to_dict())
+        store.put_primitive("link", lk.to_dict(), caller_channel="trusted_kernel")
         input_links.append(lk.id)
 
     created_links: List[str] = []
@@ -229,7 +267,7 @@ def run_receipt(
             confidence="registered_deterministic",
             note="Linked automatically by resovo receipt runner",
         )
-        store.put_primitive("link", lk.to_dict())
+        store.put_primitive("link", lk.to_dict(), caller_channel="trusted_kernel")
         created_links.append(lk.id)
 
     issue_links: List[str] = []
@@ -243,7 +281,7 @@ def run_receipt(
             confidence="registered_deterministic",
             note="Linked to issue by resovo receipt runner",
         )
-        store.put_primitive("link", lk.to_dict())
+        store.put_primitive("link", lk.to_dict(), caller_channel="trusted_kernel")
         issue_links.append(lk.id)
 
     log_capability(

@@ -6,7 +6,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **当前状态：** `v1.2.0`（OVO Lab 创始人自用主力工具 · Scientific Trust, Research Memory & Live Study Validation）。确定性内核、Agent 声明权与验证权隔离、论文级依赖闭包闸门、纯净历史 Checkpoint 与三类科研进步、7 桶个人科研记忆与跨项目失败路线复用（`resovo memory`）、竞争假设搜索与 VOI 决策 Skill、配对六臂统计 CLI（`resovo bench --study`）及 L1 60 项内核契约测试已交付；已完成首批真实 4 论文双模型配对实测，更大规模多盲评者 L2/L3 实证仍在持续扩充。Resovo 闸门通过不替代同行评审。
+> **当前状态：** `v1.3.0`（OVO Lab 创始人自用主力工具 · 记忆有效性校验、统一权限边界、因果输出回执与严谨六臂统计）。当前可在公开仓库独立复核的验证为：Linux (Python 3.9/3.12)、macOS、Windows 全平台 CI（56 项单元与负向对抗测试 PASS）及 L1 60 项内核契约集（`60/60 PASS`，关键错误放行率 `0.0`）；面向私人论文工作区的 L2 实测结果沉淀在本地可复核 Study Bundle 中（不随公开仓发布），公开跨代模型 L2/L3 长期实证仍在推进。Resovo 闸门通过不替代同行评审。
 
 ---
 
