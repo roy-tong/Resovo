@@ -384,3 +384,41 @@ def record_go_no_go(
         store.put_primitive("claim", updated)
 
     return {"judgment": j_rec, "decision": dec, "opportunity_id": opportunity_id}
+
+
+def record_voi_calibration(
+    store: ResearchStore,
+    project_id: str,
+    *,
+    recommended_action: str,
+    predicted_voi: str,
+    realized_outcome: str,
+    uncertainty_reduced: bool,
+    cost_saved_or_spent: str = "",
+    lesson_for_next_decision: str = "",
+    actor_name: str = "researcher",
+    actor_type: str = "AI_PROPOSED",
+    target_ids: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Record post-hoc VOI calibration feedback: Decision -> Execution -> Outcome -> Calibration (RES-313)."""
+    outcome_label = "CALIBRATED_POSITIVE_VOI" if uncertainty_reduced else "CALIBRATED_LOW_OR_NEGATIVE_VOI"
+    summary = f"VOI Calibration ({outcome_label}): {recommended_action[:100]}"
+    rationale = (
+        f"predicted_voi={predicted_voi} | realized_outcome={realized_outcome} | "
+        f"cost={cost_saved_or_spent or 'unlogged'} | lesson={lesson_for_next_decision or 'none'}"
+    )
+    j = Judgment(
+        id=make_id("JDG"),
+        project_id=project_id,
+        actor_type=actor_type,
+        actor_name=actor_name,
+        decision_type="voi_calibration",
+        summary=summary,
+        rationale=rationale,
+        target_ids=list(target_ids or []),
+        outcome=outcome_label,
+        human_contribution_level="H3" if actor_type == "HUMAN_SIGNED" else "N/A",
+    )
+    saved = store.put_primitive("judgment", j.to_dict())
+    log_capability(store.home, "resovo_voi_calibration", "ok", detail=f"{project_id}:{outcome_label}")
+    return {"judgment": saved, "outcome": outcome_label, "uncertainty_reduced": uncertainty_reduced}

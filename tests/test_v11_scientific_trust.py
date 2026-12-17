@@ -605,7 +605,9 @@ class TestV11ScientificTrust(unittest.TestCase):
         study = evaluate_six_arm_study(
             [
                 {"task_id": "T1", "category": "Resovo-Dependency", "A1": 0.60, "A2": 0.95, "B1": 0.70, "B2": 0.98, "human_minutes_A1": 40, "human_minutes_A2": 20},
-                {"task_id": "T2", "category": "Resovo-Heuristic", "A1": 0.70, "A2": 0.75, "B1": 0.92, "B2": 0.90, "human_minutes_A1": 20, "human_minutes_A2": 15},
+                {"task_id": "T2", "category": "Resovo-Heuristic", "A1": 0.70, "A2": 0.75, "B1": 0.92, "B2": 0.88, "human_minutes_A1": 20, "human_minutes_A2": 15},
+                {"task_id": "T3", "category": "Resovo-Heuristic", "A1": 0.72, "A2": 0.76, "B1": 0.94, "B2": 0.89, "human_minutes_A1": 20, "human_minutes_A2": 15},
+                {"task_id": "T4", "category": "Resovo-Heuristic", "A1": 0.71, "A2": 0.74, "B1": 0.93, "B2": 0.885, "human_minutes_A1": 20, "human_minutes_A2": 15},
             ]
         )
         self.assertIn("Resovo-Heuristic", study["retirement_candidates"])

@@ -436,29 +436,54 @@ def evaluate_gate(
         and j.get("outcome") not in ("PENDING_HUMAN_APPROVAL", "REJECTED")
         and j.get("decision_type") in ("claim_verification", "author_defense")
     ]
-    # RES-205: Whole-manuscript derivation over-claims require covering ALL active theorem/assumption claims
-    # (or explicit coverage of the manuscript SHA-256), never a single unrelated claim_verification!
-    theorem_like_ids = {
-        c["id"] for c in claims if c.get("claim_type") in ("theorem", "assumption")
+    # RES-205 & RES-308: Whole-manuscript derivation over-claims require covering ALL active theorem/assumption claims
+    # AT THEIR CURRENT VERSION (never allowing stale v1 verification to cover a modified v2 theorem!).
+    theorem_like_versions = {
+        c["id"]: int(c.get("version", 1))
+        for c in claims
+        if c.get("claim_type") in ("theorem", "assumption")
     }
-    covered_deriv_targets: Set[str] = set()
+    theorem_like_ids = set(theorem_like_versions.keys())
+    covered_deriv_hashes: Set[str] = set()
+    covered_deriv_claim_ids: Set[str] = set()
+    stale_verified_claims: List[str] = []
+
     for j in human_deriv_judgments:
-        covered_deriv_targets.update(j.get("target_ids", []))
-        covered_deriv_targets.update(j.get("artifact_hashes", []))
-    current_ms_hashes_for_deriv = {a["sha256"] for a in manuscript_arts}
+        covered_deriv_hashes.update(j.get("artifact_hashes", []))
+        covered_deriv_hashes.update(
+            tid for tid in j.get("target_ids", []) if isinstance(tid, str) and len(tid) == 64
+        )
+        j_versions = j.get("target_versions", {}) or {}
+        for tid in j.get("target_ids", []):
+            if tid not in theorem_like_versions:
+                continue
+            cur_v = theorem_like_versions[tid]
+            if tid in j_versions and isinstance(j_versions[tid], int):
+                if j_versions[tid] == cur_v:
+                    covered_deriv_claim_ids.add(tid)
+                else:
+                    stale_verified_claims.append(f"{tid} (verified v{j_versions[tid]} != current v{cur_v})")
+            elif cur_v == 1:
+                # Backward-compat for legacy v1 judgments without target_versions; fails immediately once claim edits to v2+
+                covered_deriv_claim_ids.add(tid)
+            else:
+                stale_verified_claims.append(f"{tid} (unversioned judgment cannot cover modified v{cur_v})")
 
     def _derivation_overclaim_covered(art_sha: str) -> bool:
         if not human_deriv_judgments:
             return False
-        if art_sha and art_sha in covered_deriv_targets:
-            return True
         if theorem_like_ids:
-            return theorem_like_ids.issubset(covered_deriv_targets)
+            # RES-308: Every active theorem/assumption claim must be verified at its CURRENT version!
+            return theorem_like_ids.issubset(covered_deriv_claim_ids)
+        if art_sha and art_sha in covered_deriv_hashes:
+            return True
         return True
 
     overclaim_hits: List[str] = []
     unreadable_docs: List[str] = []
     has_ai_disclosure = False
+    detected_manuscript_theorems: List[str] = []
+    _formal_claim_re = re.compile(r"(?m)(?:^|\*\*)(Theorem|Proposition|Lemma|Corollary)\s+(\d+(?:\.\d+)?)\b")
 
     text_scan_arts = [
         a
@@ -474,11 +499,21 @@ def evaluate_gate(
         if extractor.startswith("UNCHECKED_"):
             unreadable_docs.append(f"{art['rel_path']} ({extractor})")
             continue
+        if art.get("role") == "manuscript":
+            for m_th in _formal_claim_re.finditer(text):
+                label = f"{m_th.group(1)} {m_th.group(2)}"
+                if label not in detected_manuscript_theorems:
+                    detected_manuscript_theorems.append(label)
         for pat in OVERCLAIM_DERIVATION_PATTERNS:
             m = pat.search(text)
             if m and not _derivation_overclaim_covered(art.get("sha256", "")):
-                uncovered = sorted(theorem_like_ids - covered_deriv_targets)
-                extra = f" (uncovered theorem/assumption claims={uncovered})" if uncovered else ""
+                uncovered = sorted(theorem_like_ids - covered_deriv_claim_ids)
+                details: List[str] = []
+                if uncovered:
+                    details.append(f"uncovered={uncovered}")
+                if stale_verified_claims:
+                    details.append(f"stale_versions={sorted(set(stale_verified_claims))}")
+                extra = f" ({'; '.join(details)})" if details else ""
                 overclaim_hits.append(f"{art['rel_path']}: '{m.group(0)}'{extra}")
         for pat in AI_DISCLOSURE_PATTERNS:
             if pat.search(text):
@@ -631,6 +666,65 @@ def evaluate_gate(
             blocking=False,
         )
 
+    # RES-306: Claim Manifest Completeness & 4-Axis Coverage Metrics
+    registered_claim_blob = " ".join(
+        f"{c.get('id', '')} {c.get('manuscript_anchor', '')} {c.get('statement', '')}" for c in claims
+    ).lower()
+    unregistered_manuscript_claims = [
+        lbl for lbl in detected_manuscript_theorems if lbl.lower() not in registered_claim_blob
+    ]
+    ev_by_claim: Dict[str, List[Dict[str, Any]]] = {}
+    ev_map = {e["id"]: e for e in evidence}
+    for lk in all_links:
+        if lk["source_id"] in active_claim_versions and lk["target_id"] in ev_map:
+            ev_by_claim.setdefault(lk["source_id"], []).append(ev_map[lk["target_id"]])
+        elif lk["target_id"] in active_claim_versions and lk["source_id"] in ev_map:
+            ev_by_claim.setdefault(lk["target_id"], []).append(ev_map[lk["source_id"]])
+
+    n_claims = len(claims)
+    n_ev_covered = sum(1 for c in claims if ev_by_claim.get(c["id"]))
+    n_ver_covered = sum(
+        1
+        for c in claims
+        if any(e.get("verification_status") == "PASS" for e in ev_by_claim.get(c["id"], []))
+        or c["id"] in covered_deriv_claim_ids
+    )
+    n_human_covered = sum(
+        1
+        for c in claims
+        if c["id"] in covered_deriv_claim_ids
+        or (matching_signoff is not None and c["id"] in (matching_signoff.get("target_versions") or {}))
+    )
+    detected_total = len(detected_manuscript_theorems)
+    claim_manifest_ratio = (
+        round((detected_total - len(unregistered_manuscript_claims)) / detected_total, 4)
+        if detected_total > 0
+        else None
+    )
+    coverage_metrics = {
+        "claim_manifest_coverage": claim_manifest_ratio if claim_manifest_ratio is not None else "UNKNOWN",
+        "detected_manuscript_formal_claims": detected_manuscript_theorems,
+        "unregistered_manuscript_claims": unregistered_manuscript_claims,
+        "evidence_coverage": round(n_ev_covered / n_claims, 4) if n_claims else "UNKNOWN",
+        "verification_coverage": round(n_ver_covered / n_claims, 4) if n_claims else "UNKNOWN",
+        "human_accountability_coverage": round(n_human_covered / n_claims, 4) if n_claims else "UNKNOWN",
+    }
+    if unregistered_manuscript_claims:
+        add_check(
+            "L3",
+            "claim_manifest_coverage",
+            "UNCHECKED",
+            f"Detected {len(unregistered_manuscript_claims)} formal manuscript claim(s) not registered in Claim Manifest: {unregistered_manuscript_claims[:8]}",
+            blocking=False,
+        )
+    elif detected_manuscript_theorems:
+        add_check(
+            "L3",
+            "claim_manifest_coverage",
+            "PASS",
+            f"All {detected_total} detected formal manuscript claim(s) are represented in Claim Manifest.",
+        )
+
     # Aggregate verdict using OVO Family canonical rules
     n_err = sum(1 for c in checks if c["status"] == "FAIL")
     n_exp = sum(1 for c in checks if c["status"] == "EXPIRED")
@@ -671,6 +765,7 @@ def evaluate_gate(
             "issues_evaluated": len(active_issues),
         },
         "excluded_history_counts": excluded_history,
+        "coverage_metrics": coverage_metrics,
         "signoff_trust_boundary": (
             f"channel={matching_signoff.get('confirmation_channel')} "
             f"(collaborative local boundary; approval_receipt={matching_signoff.get('approval_receipt_sha256', '')[:16] or 'legacy'})"

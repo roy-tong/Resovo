@@ -138,6 +138,7 @@ DECISION_TYPES = (
     "pivot_approval",
     "contribution_attestation",
     "human_review_note",
+    "voi_calibration",
 )
 
 CONFIRMATION_CHANNELS = (

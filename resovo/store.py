@@ -379,7 +379,7 @@ class ResearchStore:
             outcome="APPROVED",
             human_contribution_level="H3",
         )
-        self.put_primitive("judgment", j.to_dict())
+        self.put_primitive("judgment", j.to_dict(), caller_channel="trusted_kernel")
         self._append_event(
             project_id,
             "constitution_amended",
@@ -395,11 +395,68 @@ class ResearchStore:
             shutil.copy2(file_path, dest)
         return digest, size, dest
 
-    def put_primitive(self, kind: str, record: Dict[str, Any]) -> Dict[str, Any]:
+    def _enforce_write_authority(
+        self, kind: str, record: Dict[str, Any], caller_channel: str
+    ) -> None:
+        """Unified proposal vs. verification authority guard shared by CLI, MCP & API (RES-303)."""
+        agent_env = os.environ.get("RESOVO_AGENT_MODE", "").strip().lower() in ("1", "true", "yes")
+        restricted = caller_channel in ("mcp_agent", "cli_agent") or (
+            agent_env and caller_channel != "trusted_kernel"
+        )
+        if not restricted:
+            return
+        if kind == "claim":
+            if record.get("status") in ("VERIFIED", "SUPPORTED"):
+                raise PermissionError(
+                    "Authority violation (RES-303): agent channel cannot self-assign Claim status "
+                    f"'{record.get('status')}'. Propose as PROPOSED/OBSERVED and verify via receipts or human approval."
+                )
+            if record.get("verification_authority") in (
+                "MACHINE_CHECKED",
+                "INDEPENDENTLY_CHECKED",
+                "HUMAN_ACCEPTED",
+                "EXTERNAL_REVIEWED",
+            ):
+                raise PermissionError(
+                    f"Authority violation (RES-303): agent channel cannot self-assign verification_authority='{record.get('verification_authority')}'."
+                )
+        elif kind == "evidence":
+            is_runner_receipt = (
+                record.get("evidence_class") == "run_receipt"
+                and record.get("verification_method") == "resovo_receipt_runner"
+            )
+            if record.get("verification_status") == "PASS" and not is_runner_receipt:
+                raise PermissionError(
+                    "Authority violation (RES-303): agent channel cannot self-stamp Evidence as PASS. "
+                    "Use `resovo receipt run` or record UNCHECKED candidate evidence."
+                )
+        elif kind == "link":
+            if (
+                record.get("relation") == "verified_against"
+                and record.get("confidence", "registered_deterministic") == "registered_deterministic"
+            ):
+                raise PermissionError(
+                    "Authority violation (RES-303): agent channel cannot self-assert deterministic "
+                    "'verified_against' links; use `resovo receipt run --claim ...` or confidence='inferred_semantic'."
+                )
+        elif kind == "judgment":
+            if (
+                record.get("actor_type") == "HUMAN_SIGNED"
+                and record.get("outcome") != "PENDING_HUMAN_APPROVAL"
+            ):
+                raise PermissionError(
+                    "Authority violation (RES-303): agent channel cannot commit HUMAN_SIGNED judgments directly. "
+                    "Queue outcome='PENDING_HUMAN_APPROVAL' and confirm via `resovo signoff` / `resovo approve`."
+                )
+
+    def put_primitive(
+        self, kind: str, record: Dict[str, Any], *, caller_channel: str = "kernel_api"
+    ) -> Dict[str, Any]:
         if kind not in self.PRIMITIVE_FILES:
             raise ValueError(f"Unknown primitive kind: {kind}")
         if not isinstance(record, dict) or not record.get("project_id"):
             raise ValueError(f"Primitive '{kind}' must be a dict containing 'project_id'.")
+        self._enforce_write_authority(kind, record, caller_channel)
         project_id = record["project_id"]
         pdir = self.project_dir(project_id)
         if not pdir.is_dir():
@@ -412,7 +469,7 @@ class ResearchStore:
             self._append_event(
                 project_id,
                 f"{kind}_recorded",
-                {"id": validated["id"], "version": validated["version"]},
+                {"id": validated["id"], "version": validated["version"], "channel": caller_channel},
             )
         return validated
 
@@ -741,10 +798,11 @@ class ResearchStore:
             require_scientific_resolution=True,
         )
 
-        # RES-202: Item-by-item closure_criteria verification when criteria are declared
+        # RES-202 & RES-304: Item-by-item closure_criteria evidence binding (no bare self-declared strings on critical/major)
         declared_criteria = [c for c in issue.get("closure_criteria", []) if str(c).strip()]
         cem = dict(criteria_evidence_map or {})
         sat = list(satisfied_criteria or [])
+        severity = issue.get("severity", "major")
         if declared_criteria:
             for crit, ev_id in cem.items():
                 if ev_id not in valid_receipts:
@@ -753,11 +811,19 @@ class ResearchStore:
                     )
                 if crit not in sat:
                     sat.append(crit)
+            if severity in ("critical", "major"):
+                unbound_criteria = [c for c in declared_criteria if c not in cem]
+                if unbound_criteria:
+                    raise ValueError(
+                        f"Cannot resolve {severity} issue {issue_id}: closure_criteria={unbound_criteria} "
+                        "lack explicit evidence binding in criteria_evidence_map (RES-304). "
+                        "Self-declared satisfied_criteria strings alone cannot close critical/major issues."
+                    )
             missing_criteria = [c for c in declared_criteria if c not in sat]
             if missing_criteria:
                 raise ValueError(
                     f"Cannot resolve issue {issue_id}: unmet closure_criteria={missing_criteria}. "
-                    "Account for every criterion via satisfied_criteria or criteria_evidence_map."
+                    "Account for every criterion via criteria_evidence_map."
                 )
 
         updated = dict(issue)
@@ -816,7 +882,7 @@ class ResearchStore:
             human_contribution_level=human_contribution_level,
             confirmation_channel=confirmation_channel,
         )
-        saved = self.put_primitive("judgment", j.to_dict())
+        saved = self.put_primitive("judgment", j.to_dict(), caller_channel="trusted_kernel")
         self._append_event(
             project_id,
             "human_judgment_proposed",
@@ -930,7 +996,7 @@ class ResearchStore:
             human_contribution_level=human_contribution_level,
             confirmation_channel=confirmation_channel,
         )
-        saved = self.put_primitive("judgment", j.to_dict())
+        saved = self.put_primitive("judgment", j.to_dict(), caller_channel="trusted_kernel")
         self._append_event(
             project_id,
             "human_signoff_recorded",
