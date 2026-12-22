@@ -82,6 +82,18 @@ def check_alignment(store: ResearchStore, project_id: str) -> Dict[str, Any]:
         and j.get("decision_type") in ("pivot_approval", "constitution_amendment")
     ]
 
+    detected_drift_types: List[str] = []
+    if non_goal_overlap_claims:
+        detected_drift_types.append("problem_drift")
+    if unmapped_claims or low_overlap_claims:
+        detected_drift_types.append("objective_drift")
+    for issue in drift_issues:
+        tag = str(issue.get("drift_type") or "").strip()
+        if tag in DRIFT_TYPES and tag not in detected_drift_types:
+            detected_drift_types.append(tag)
+        elif not tag and "objective_drift" not in detected_drift_types:
+            detected_drift_types.append("objective_drift")
+
     if drift_issues:
         alignment_status = "UNAPPROVED_DRIFT_DETECTED"
     elif low_overlap_claims or non_goal_overlap_claims:
@@ -98,6 +110,7 @@ def check_alignment(store: ResearchStore, project_id: str) -> Dict[str, Any]:
         "constitution_version": const.get("version", 1),
         "constitution_approved_by": const.get("approved_by", "HUMAN_PENDING"),
         "alignment_status": alignment_status,
+        "detected_drift_types": detected_drift_types,
         "objectives_count": len(objectives),
         "non_goals_count": len(non_goals),
         "approved_pivots_count": len(approved_pivots),

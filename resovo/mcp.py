@@ -33,7 +33,7 @@ from .literature import extract_and_register_references
 from .memory import build_research_memory, build_session_handoff, query_cross_project_failures
 from .portfolio import portfolio_overview
 from .progress import build_progress_report, check_alignment
-from .provenance import build_contribution_provenance_report, record_contribution_step
+from .provenance import build_contribution_provenance_report
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link, make_id
 from .store import ResearchStore

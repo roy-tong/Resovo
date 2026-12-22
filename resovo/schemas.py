@@ -444,6 +444,21 @@ class Judgment:
         return asdict(self)
 
 
+DEFAULT_EPISODE_BUDGET: Dict[str, int] = {
+    "literature_searches": 20,
+    "experiment_runs": 10,
+}
+
+DEFAULT_EPISODE_PERMISSIONS: Dict[str, bool] = {
+    "read_research_workspace": True,
+    "create_artifacts": True,
+    "modify_manuscript": False,
+    "modify_constitution": False,
+    "approve_human_decision": False,
+    "publish": False,
+}
+
+
 @dataclass
 class ResearchEpisode:
     id: str
@@ -451,22 +466,11 @@ class ResearchEpisode:
     intent: str
     goal: str
     success_conditions: List[str] = field(default_factory=list)
-    budget: Dict[str, int] = field(
-        default_factory=lambda: {"literature_searches": 20, "experiment_runs": 10}
-    )
+    budget: Dict[str, int] = field(default_factory=lambda: dict(DEFAULT_EPISODE_BUDGET))
     usage: Dict[str, int] = field(
         default_factory=lambda: {"literature_searches": 0, "experiment_runs": 0}
     )
-    permissions: Dict[str, bool] = field(
-        default_factory=lambda: {
-            "read_research_workspace": True,
-            "create_artifacts": True,
-            "modify_manuscript": False,
-            "modify_constitution": False,
-            "approve_human_decision": False,
-            "publish": False,
-        }
-    )
+    permissions: Dict[str, bool] = field(default_factory=lambda: dict(DEFAULT_EPISODE_PERMISSIONS))
     stop_conditions: List[str] = field(
         default_factory=lambda: [
             "sufficient_evidence",

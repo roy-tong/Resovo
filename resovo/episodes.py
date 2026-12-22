@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from .capability_log import log_capability, utc_now_iso
 from .file_lock import file_lock
-from .schemas import ResearchEpisode, make_id
+from .schemas import DEFAULT_EPISODE_BUDGET, DEFAULT_EPISODE_PERMISSIONS, ResearchEpisode, make_id
 from .store import ResearchStore
 
 
@@ -29,14 +29,7 @@ def start_episode(
     permissions: Optional[Dict[str, bool]] = None,
 ) -> Dict[str, Any]:
     """Create and persist a new ACTIVE Research Episode."""
-    default_perms = {
-        "read_research_workspace": True,
-        "create_artifacts": True,
-        "modify_manuscript": False,
-        "modify_constitution": False,
-        "approve_human_decision": False,
-        "publish": False,
-    }
+    default_perms = dict(DEFAULT_EPISODE_PERMISSIONS)
     if permissions:
         for k, v in permissions.items():
             if k in ("approve_human_decision", "modify_constitution", "publish") and v:
@@ -46,7 +39,7 @@ def start_episode(
             default_perms[k] = bool(v)
 
     resolved_budget = (
-        dict(budget) if budget is not None else {"literature_searches": 20, "experiment_runs": 10}
+        dict(budget) if budget is not None else dict(DEFAULT_EPISODE_BUDGET)
     )
     for bk, bv in resolved_budget.items():
         if int(bv) < 0:
