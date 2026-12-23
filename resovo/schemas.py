@@ -102,6 +102,16 @@ ISSUE_TYPES = (
     "counterexample",
 )
 
+DRIFT_TYPES = (
+    "problem_drift",
+    "objective_drift",
+    "theory_drift",
+    "evidence_drift",
+    "method_drift",
+    "publication_drift",
+    "portfolio_drift",
+)
+
 ISSUE_SEVERITIES = ("critical", "major", "minor")
 ISSUE_STATUSES = ("OPEN", "REOPENED", "RESOLVED", "WONT_FIX")
 ISSUE_RESOLUTION_STAGES = (
@@ -366,6 +376,7 @@ class Issue:
     description: str = ""
     affected_ids: List[str] = field(default_factory=list)
     closure_criteria: List[str] = field(default_factory=list)
+    drift_type: str = ""
     satisfied_criteria: List[str] = field(default_factory=list)
     criteria_evidence_map: Dict[str, str] = field(default_factory=dict)
     closure_receipt_ids: List[str] = field(default_factory=list)
@@ -382,6 +393,8 @@ class Issue:
             raise ValueError(f"Invalid issue_type: {self.issue_type}")
         if self.severity not in ISSUE_SEVERITIES:
             raise ValueError(f"Invalid severity: {self.severity}")
+        if self.drift_type and self.drift_type not in DRIFT_TYPES:
+            raise ValueError(f"Invalid drift_type: {self.drift_type}")
         if self.status not in ISSUE_STATUSES:
             raise ValueError(f"Invalid issue status: {self.status}")
         if self.resolution_stage not in ISSUE_RESOLUTION_STAGES:

@@ -74,9 +74,9 @@ def record_episode_action(
         ep = store.get_primitive(project_id, "episode", episode_id)
         if ep is None:
             raise KeyError(f"Unknown episode: {episode_id}")
-        if ep["status"] not in ("ACTIVE", "PAUSED"):
+        if ep["status"] != "ACTIVE":
             raise ValueError(
-                f"Episode {episode_id} is {ep['status']} and cannot accept new actions."
+                f"Episode {episode_id} is {ep['status']} and cannot accept new actions; resume it explicitly first."
             )
 
         updated = dict(ep)
@@ -163,10 +163,10 @@ def enforce_episode_guard(
         ep = store.get_primitive(project_id, "episode", episode_id)
         if ep is None:
             raise KeyError(f"Unknown episode: {episode_id}")
-        if ep.get("status") not in ("ACTIVE", "PAUSED"):
+        if ep.get("status") != "ACTIVE":
             raise PermissionError(
                 f"Episode {episode_id} is '{ep.get('status')}' (stop_reason='{ep.get('stop_reason', '')}') "
-                "and cannot execute new actions."
+                "and cannot execute new actions; resume it explicitly first."
             )
         if required_permission:
             perms = ep.get("permissions", {}) or {}
@@ -215,6 +215,26 @@ def enforce_episode_guard(
         updated["usage"] = usage
         updated["actions"] = actions
         updated["status"] = "ACTIVE"
+        updated["updated_at"] = utc_now_iso()
+        return store.put_primitive("episode", updated)
+
+
+def resume_episode(
+    store: ResearchStore,
+    project_id: str,
+    episode_id: str,
+) -> Dict[str, Any]:
+    with file_lock(store.home / ".resovo-episode.lock"):
+        ep = store.get_primitive(project_id, "episode", episode_id)
+        if ep is None:
+            raise KeyError(f"Unknown episode: {episode_id}")
+        if ep.get("status") == "ACTIVE":
+            return ep
+        if ep.get("status") != "PAUSED":
+            raise ValueError(f"Episode {episode_id} is {ep.get('status')} and cannot be resumed.")
+        updated = dict(ep)
+        updated["status"] = "ACTIVE"
+        updated["stop_reason"] = ""
         updated["updated_at"] = utc_now_iso()
         return store.put_primitive("episode", updated)
 

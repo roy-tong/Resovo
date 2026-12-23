@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.3 — 2026-12-23
+
+### Fixed
+
+- Paused episodes reject delayed business writes without changing state or spending budget. Explicit CLI/MCP `resume` is required before new actions; repeated pause is idempotent and read-only status/gate queries remain available.
+- MCP issue records preserve and validate all seven declared drift types, including `method_drift`.
+- Token-bearing cost events without an episode receive stable, replayable run identities separated by model, allowing multi-model usage to import into Verovo without provider conflicts.
+
+### Verification
+
+- 71 unit/adversarial tests pass, including process-reopen pause, repeated pause, delayed write, explicit resume, drift persistence and multi-model usage export.
+
 ## 1.3.2 — 2026-12-18
 
 ### Added

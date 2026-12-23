@@ -26,7 +26,7 @@ from .checkpoints import create_checkpoint, list_checkpoints
 from .cli import _inbox_payload, _status_payload
 from .discovery import build_novelty_dossier, record_mvr_result, register_opportunity
 from .economics import build_economics_report
-from .episodes import enforce_episode_guard, finish_episode, record_episode_action, start_episode
+from .episodes import enforce_episode_guard, finish_episode, record_episode_action, resume_episode, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .literature import extract_and_register_references
@@ -109,13 +109,13 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "resovo_episode",
-        "description": "Start, record an action on, or finish a goal-driven Research Episode with budget & permission guardrails.",
+        "description": "Start, record an action on, explicitly resume, or finish a goal-driven Research Episode with budget & permission guardrails.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id", "op"],
             "properties": {
                 "project_id": {"type": "string"},
-                "op": {"type": "string", "enum": ["start", "action", "finish"]},
+                "op": {"type": "string", "enum": ["start", "action", "resume", "finish"]},
                 "episode_id": {"type": "string"},
                 "intent": {"type": "string"},
                 "goal": {"type": "string"},
@@ -366,6 +366,7 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
                 description=p.get("description", ""),
                 affected_ids=p.get("affected_ids", []),
                 closure_criteria=p.get("closure_criteria", []),
+                drift_type=p.get("drift_type", ""),
             )
             return store.put_primitive("issue", iss.to_dict())
         if kind == "issue_stage":
@@ -422,6 +423,8 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
             return record_episode_action(
                 store, pid, args["episode_id"], args["action"], budget_key=args.get("budget_key")
             )
+        if op == "resume":
+            return resume_episode(store, pid, args["episode_id"])
         if op == "finish":
             return finish_episode(
                 store,

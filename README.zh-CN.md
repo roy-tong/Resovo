@@ -6,7 +6,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **当前状态：** `v1.3.2`（OVO Lab 创始人自用主力工具 · 记忆有效性校验、统一权限边界、因果输出回执与严谨六臂统计）。当前可在公开仓库独立复核的验证为：Linux (Python 3.9/3.12)、macOS、Windows 全平台 CI（57 项单元与负向对抗测试 PASS）、L1 60 项内核契约集（`60/60 PASS`，关键错误放行率 `0.0`），以及脱敏可复算的 L2 试点 Study Bundle（[`docs/studies/`](docs/studies/v12-dual-model-pilot-20261217/README.md)，可直接运行 `resovo bench --study docs/studies/v12-dual-model-pilot-20261217/study-scores.json` 复算）；更大样本的多盲评者 L2/L3 长期实证仍在推进。Resovo 闸门通过不替代同行评审。
+> **当前状态：** `v1.3.3`（OVO Lab 创始人自用主力工具 · 记忆有效性校验、统一权限边界、因果输出回执与严谨六臂统计）。当前可在公开仓库独立复核的验证为：Linux (Python 3.9/3.12)、macOS、Windows 全平台 CI（71 项单元与负向对抗测试 PASS）、L1 60 项内核契约集（`60/60 PASS`，关键错误放行率 `0.0`），以及脱敏可复算的 L2 试点 Study Bundle（[`docs/studies/`](docs/studies/v12-dual-model-pilot-20261217/README.md)，可直接运行 `resovo bench --study docs/studies/v12-dual-model-pilot-20261217/study-scores.json` 复算）；更大样本的多盲评者 L2/L3 长期实证仍在推进。Resovo 闸门通过不替代同行评审。
 
 ---
 

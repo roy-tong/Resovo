@@ -216,6 +216,15 @@ def export_execution_usage_records(store: ResearchStore, project_id: str) -> Lis
         if not (tokens_in or tokens_out):
             continue
         at = str(event.get("at") or utc_now_iso())
+        provider_ref = str(event.get("model") or "unspecified-model")
+        episode_id = str(event.get("episode_id") or "").strip()
+        if episode_id:
+            run_id = _usage_key("resovo-episode", project_id, episode_id, provider_ref)
+        else:
+            run_id = _usage_key(
+                "resovo-episode", project_id, "unscoped", at, event.get("category"),
+                event.get("activity"), provider_ref, tokens_in, tokens_out,
+            )
         records.append(
             {
                 "schema": EXECUTION_USAGE_SCHEMA,
@@ -224,12 +233,12 @@ def export_execution_usage_records(store: ResearchStore, project_id: str) -> Lis
                     event.get("activity"), event.get("model"), tokens_in, tokens_out,
                 ),
                 "task_id": task_id,
-                "run_id": "resovo-episode:%s" % (event.get("episode_id") or "unscoped"),
+                "run_id": run_id,
                 "step_id": "cost:%s" % (event.get("activity") or event.get("category") or "unknown"),
                 "product": "resovo",
                 "occurred_at": at,
                 "provider": {
-                    "provider_ref": str(event.get("model") or "unspecified-model"),
+                    "provider_ref": provider_ref,
                     "capability_id": "resovo.cost-event:%s" % (event.get("category") or "unknown"),
                 },
                 # Token counts are the measured quantity here; wall time is not
