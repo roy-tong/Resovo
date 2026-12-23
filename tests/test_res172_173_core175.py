@@ -168,6 +168,21 @@ class ExecutionUsageExportTest(unittest.TestCase):
         self.assertEqual(120, tokens["resources"]["tokens_in"])
         self.assertEqual(40, tokens["resources"]["tokens_out"])
         self.assertIn("wall_seconds", tokens["quantity_notes"])
+    def test_unscoped_models_have_distinct_stable_run_ids(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="resovo-multimodel-") as tmp:
+            store = ResearchStore(Path(tmp))
+            store.create_project("p", "Usage")
+            log_cost_event(store.home, "p", "model", activity="draft", model="m-1",
+                           tokens_in=120, tokens_out=40)
+            log_cost_event(store.home, "p", "model", activity="draft", model="m-2",
+                           tokens_in=100, tokens_out=30)
+            records = export_execution_usage_records(store, "p")
+            again = export_execution_usage_records(store, "p")
+        self.assertEqual(2, len({r["run_id"] for r in records}))
+        self.assertEqual(
+            sorted((r["usage_id"], r["run_id"]) for r in records),
+            sorted((r["usage_id"], r["run_id"]) for r in again),
+        )
 
 
 if __name__ == "__main__":

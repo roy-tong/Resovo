@@ -103,6 +103,21 @@ class TestArchitectureGuards(unittest.TestCase):
             self.assertIn("problem_drift", rep["detected_drift_types"])
             self.assertIn("objective_drift", rep["detected_drift_types"])
 
+            for index, drift_type in enumerate(progress.DRIFT_TYPES):
+                issue = schemas.Issue(
+                    id=f"I-{index}", project_id="p1", issue_type="drift_alert",
+                    severity="major", title=drift_type, drift_type=drift_type,
+                )
+                store.put_primitive("issue", issue.to_dict())
+                reopened = ResearchStore(Path(td))
+                self.assertEqual(drift_type, reopened.get_primitive("p1", "issue", issue.id)["drift_type"])
+                self.assertIn(drift_type, progress.check_alignment(reopened, "p1")["detected_drift_types"])
+            with self.assertRaises(ValueError):
+                schemas.Issue(
+                    id="I-unknown", project_id="p1", issue_type="drift_alert",
+                    severity="major", title="unknown", drift_type="unknown_drift",
+                ).to_dict()
+
         # CLI references verify exposes --axes and discover exposes voi
         parser = cli.build_parser()
         args = parser.parse_args(["references", "verify", "--project", "p1", "--evidence-id", "E-1", "--status", "VERIFIED_PRIMARY", "--reviewer", "r", "--axes", "{}"])

@@ -9,7 +9,7 @@ Core command families:
 - ``resovo receipt run``
 - ``resovo sync`` / ``resovo diff``
 - ``resovo gate`` / ``resovo export`` (bundle / fact-pack)
-- ``resovo episode`` (start / action / finish)
+- ``resovo episode`` (start / action / resume / finish)
 - ``resovo skill`` (path / verify / install; RES-115)
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ from .discovery import (
     register_opportunity,
 )
 from .economics import build_economics_report
-from .episodes import finish_episode, record_episode_action, start_episode
+from .episodes import finish_episode, record_episode_action, resume_episode, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .importer import import_workspace
@@ -502,6 +502,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                         store, args.project, args.episode_id, args.action, budget_key=args.budget_key
                     )
                 )
+            elif args.ep_cmd == "resume":
+                _print(resume_episode(store, args.project, args.episode_id))
             elif args.ep_cmd == "finish":
                 _print(
                     finish_episode(

@@ -19,20 +19,11 @@ from typing import Any, Dict, List, Optional
 from .capability_log import log_capability, utc_now_iso
 from .checkpoints import build_live_snapshot, diff_snapshots, get_checkpoint, list_checkpoints
 from .gate import evaluate_gate
+from .schemas import DRIFT_TYPES
 from .store import ResearchStore
 
 SCHEMA_ALIGNMENT_REPORT = "resovo.alignment-report/1"
 SCHEMA_PROGRESS_REPORT = "resovo.progress-report/1"
-
-DRIFT_TYPES = (
-    "problem_drift",
-    "objective_drift",
-    "theory_drift",
-    "evidence_drift",
-    "method_drift",
-    "publication_drift",
-    "portfolio_drift",
-)
 
 
 def _tokenize(text: str) -> set[str]:

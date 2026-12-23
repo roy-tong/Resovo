@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from resovo.cli import main as cli_main
-from resovo.episodes import finish_episode, record_episode_action, start_episode
+from resovo.episodes import finish_episode, record_episode_action, resume_episode, start_episode
 from resovo.mcp import MCP_TOOLS, handle_rpc
 from resovo.store import ResearchStore
 
@@ -116,6 +116,40 @@ class TestEpisodesAndMCP(unittest.TestCase):
         self.assertEqual(st_data["counts"]["claims"], 1)
         self.assertEqual(st_data["counts"]["evidence"], 1)
         self.assertIn("inbox", st_data)
+
+    def test_paused_episode_rejects_delayed_writes_until_explicit_resume(self) -> None:
+        ep = start_episode(self.store, "ep_proj", "advance", "Pause safely")
+        args = {"project_id": "ep_proj", "episode_id": ep["id"]}
+        finish_episode(self.store, "ep_proj", ep["id"], status="PAUSED", stop_reason="user_request")
+        finish_episode(self.store, "ep_proj", ep["id"], status="PAUSED", stop_reason="user_request")
+
+        reopened = ResearchStore(self.home)
+        with self.assertRaises(ValueError):
+            record_episode_action(reopened, "ep_proj", ep["id"], "queued action")
+        result = handle_rpc(
+            reopened,
+            {
+                "jsonrpc": "2.0",
+                "id": 30,
+                "method": "tools/call",
+                "params": {
+                    "name": "resovo_record",
+                    "arguments": dict(args, kind="issue", payload={
+                        "id": "late-issue", "title": "queued edit", "issue_type": "drift_alert",
+                    }),
+                },
+            },
+        )["result"]
+        self.assertTrue(result["isError"], result)
+        paused = reopened.get_primitive("ep_proj", "episode", ep["id"])
+        self.assertEqual("PAUSED", paused["status"])
+        self.assertEqual([], paused["actions"])
+        self.assertIsNone(reopened.get_primitive("ep_proj", "issue", "late-issue"))
+
+        resumed = resume_episode(reopened, "ep_proj", ep["id"])
+        self.assertEqual("ACTIVE", resumed["status"])
+        record_episode_action(reopened, "ep_proj", ep["id"], "new action")
+        self.assertEqual("ACTIVE", reopened.get_primitive("ep_proj", "episode", ep["id"])["status"])
 
     def test_cli_end_to_end_smoke(self) -> None:
         h = str(self.root / "cli_home")
