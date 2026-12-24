@@ -2,6 +2,7 @@
 
 **A personal research lab powered by AI agents.**
 
+[![OVO Lab](https://img.shields.io/badge/OVO%20Lab-Research%20Kernel-0c0e0d)](https://roy-tong.github.io/ovo/en.html)
 [![X @elliwoodtong](https://img.shields.io/badge/X-@elliwoodtong-black)](https://x.com/elliwoodtong)
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
