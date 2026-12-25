@@ -284,6 +284,27 @@ def run_receipt(
         store.put_primitive("link", lk.to_dict(), caller_channel="trusted_kernel")
         issue_links.append(lk.id)
 
+    promoted_claims: List[Dict[str, str]] = []
+    if ver_status == "PASS":
+        from .claim_trust import ClaimTransitionError
+
+        target_status = "VERIFIED" if ver_auth == "INDEPENDENTLY_CHECKED" else "SUPPORTED"
+        rank = {"UNKNOWN": 0, "PROPOSED": 0, "OBSERVED": 1, "CONTESTED": 1, "SUPPORTED": 2, "VERIFIED": 3}
+        for cid in claim_ids or []:
+            cur = store.get_primitive(project_id, "claim", cid)
+            if not cur or rank.get(str(cur.get("status")), 0) >= rank[target_status]:
+                continue
+            candidates = (target_status, "SUPPORTED") if target_status == "VERIFIED" else ("SUPPORTED",)
+            for candidate in candidates:
+                if rank.get(str(cur.get("status")), 0) >= rank[candidate]:
+                    continue
+                try:
+                    store.transition_claim_status(project_id, cid, candidate)
+                    promoted_claims.append({"claim_id": cid, "status": candidate})
+                    break
+                except (ClaimTransitionError, ValueError):
+                    continue
+
     log_capability(
         store.home,
         "resovo_receipt_run",
@@ -305,6 +326,7 @@ def run_receipt(
         "input_links": input_links,
         "issue_links": issue_links,
         "input_artifact_ids": input_artifact_ids,
+        "promoted_claims": promoted_claims,
         "exit_code": returncode,
         "duration_ms": duration_ms,
         "verification_status": ver_status,

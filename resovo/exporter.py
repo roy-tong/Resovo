@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from .capability_log import log_capability, utc_now_iso
 from .gate import evaluate_gate
 from .provenance import build_contribution_provenance_report
-from .schemas import SCHEMA_FACT_PACK
+from .schemas import SCHEMA_FACT_PACK, SCHEMA_FACT_PACK_V2
 from .store import ResearchStore
 
 
@@ -293,64 +293,168 @@ def export_scientific_fact_pack(
     out_file: Optional[Path] = None,
     *,
     release_policy: str = "internal_review",
+    schema_version: str = "2",
 ) -> Dict[str, Any]:
-    """Export OVO Family Scientific Fact Pack (for Folovo or downstream consumers).
+    """Export Scientific Fact Pack with verifiable provenance, receipts and withdrawals.
 
-    Only includes claims with status in (OBSERVED, SUPPORTED, VERIFIED),
-    always paired with scope, evidence_class, conditions, and limitations.
+    Default schema is ``resovo.scientific-fact-pack/2``: only claims passing the
+    shared claim-trust evaluator are exported, with real scope, conditions,
+    limitations, evidence records and verification receipts. Withdrawals are
+    separate from omitted/unverified claims and require an authorizing judgment.
     """
+    from .claim_trust import (
+        canonical_sha256,
+        claim_statement_digest,
+        evaluate_store_claim,
+        find_authorized_withdrawal,
+        is_independent_judgment_for_claim,
+        is_placeholder_text,
+        with_record_digest,
+    )
+
+    if str(schema_version) not in ("1", "2"):
+        raise ValueError("schema_version must be '1' or '2'")
+
     claims = store.list_primitives(project_id, "claim")
-    evidence_map = store.get_latest_map(project_id, "evidence")
-    links = store.list_primitives(project_id, "link")
+    judgments = store.list_primitives(project_id, "judgment")
     artifacts = store.list_primitives(project_id, "artifact")
-
-    ev_by_claim: Dict[str, List[Dict[str, Any]]] = {}
-    for lk in links:
-        if lk["target_id"] in evidence_map:
-            ev_by_claim.setdefault(lk["source_id"], []).append(evidence_map[lk["target_id"]])
-
     ms_version = max((int(a.get("version", 1)) for a in artifacts if a.get("role") == "manuscript"), default=1)
 
     facts: List[Dict[str, Any]] = []
     excluded_ids: List[str] = []
-    for c in claims:
-        if c.get("lifecycle_scope", "active") != "active" or c.get("status") not in ("OBSERVED", "SUPPORTED", "VERIFIED"):
-            excluded_ids.append(c["id"])
+    exclusion_reasons: Dict[str, str] = {}
+    withdrawals: List[Dict[str, Any]] = []
+
+    for c in sorted(claims, key=lambda row: row["id"]):
+        cid = c["id"]
+        withdrawal_judgment = find_authorized_withdrawal(c, judgments)
+        if withdrawal_judgment is not None:
+            withdrawals.append(
+                {
+                    "claim_id": cid,
+                    "reason": f"Claim status={c.get('status')} lifecycle={c.get('lifecycle_scope', 'active')}",
+                    "authorization": withdrawal_judgment,
+                }
+            )
             continue
-        linked = ev_by_claim.get(c["id"], [])
-        ev_classes = sorted({e["evidence_class"] for e in linked}) or ["unlinked"]
-        all_limits = list(c.get("limitations", []))
-        for e in linked:
-            for lim in e.get("limitations", []):
-                if lim not in all_limits:
-                    all_limits.append(lim)
-        if not all_limits:
-            all_limits.append("Scope boundary not explicitly enumerated; do not generalize beyond cited evidence.")
+
+        evaluation = evaluate_store_claim(store, project_id, c)
+        eligible_status = c.get("status") in ("SUPPORTED", "VERIFIED")
+        if (
+            c.get("lifecycle_scope", "active") != "active"
+            or not eligible_status
+            or is_placeholder_text(c.get("scope"))
+        ):
+            excluded_ids.append(cid)
+            exclusion_reasons[cid] = (
+                "claim lifecycle/status not formal (status=%s)" % c.get("status")
+                if not eligible_status or c.get("lifecycle_scope", "active") != "active"
+                else "claim scope is missing or placeholder"
+            )
+            continue
+
+        want_status = "verified" if c["status"] == "VERIFIED" else "supported"
+        if want_status == "verified" and not evaluation["can_verified"]:
+            excluded_ids.append(cid)
+            exclusion_reasons[cid] = "verification receipt missing or no longer bound to current claim version"
+            continue
+        if want_status == "supported" and not evaluation["can_supported"]:
+            excluded_ids.append(cid)
+            exclusion_reasons[cid] = "; ".join(evaluation["reasons"])
+            continue
+
+        linked_ev = evaluation["supporting_evidence"]
+        all_limits = list(dict.fromkeys([str(x) for x in c.get("limitations", []) if str(x).strip()] + [
+            str(lim) for e in linked_ev for lim in e.get("limitations", []) if str(lim).strip()
+        ]))
+        ev_classes = sorted({e["evidence_class"] for e in linked_ev})
+        if schema_version == "1":
+            facts.append(
+                {
+                    "claim_id": cid,
+                    "claim_type": c["claim_type"],
+                    "claim": c["statement"],
+                    "status": want_status,
+                    "scope": c.get("scope"),
+                    "conditions": list(c.get("conditions", [])),
+                    "evidence_classes": ev_classes,
+                    "evidence_ids": [e["id"] for e in linked_ev],
+                    "limitations": all_limits,
+                    "artifact_version": f"v{ms_version}",
+                    "release_policy": release_policy,
+                }
+            )
+            continue
+
+        receipts_out = []
+        for r in evaluation["verification_receipts"]:
+            item = with_record_digest(r)
+            if not is_independent_judgment_for_claim(r, cid):
+                item["claim_id_bound"] = cid
+            receipts_out.append(item)
+
+        conditions_list = list(c.get("conditions", []))
+        fact_digest = claim_statement_digest(c["statement"], c.get("scope"), conditions_list, all_limits)
+        links_out = []
+        for lk in evaluation["support_links"]:
+            lk_copy = dict(lk)
+            lk_copy["claim_digest"] = fact_digest
+            links_out.append(with_record_digest(lk_copy))
         facts.append(
             {
-                "claim_id": c["id"],
+                "claim_id": cid,
+                "claim_version": int(c.get("version", 1)),
                 "claim_type": c["claim_type"],
                 "claim": c["statement"],
-                "status": c["status"].lower(),
-                "scope": c.get("scope") or "unspecified_scope",
-                "conditions": c.get("conditions", []),
+                "status": want_status,
+                "scope": c.get("scope"),
+                "conditions": conditions_list,
                 "evidence_classes": ev_classes,
-                "evidence_ids": [e["id"] for e in linked],
+                "evidence_ids": [e["id"] for e in linked_ev],
                 "limitations": all_limits,
+                "statement_digest": fact_digest,
+                "verification_authority": c.get("verification_authority"),
+                "verification_source": {
+                    "origin_actor": c.get("origin_actor"),
+                    "authority": c.get("verification_authority"),
+                    "link_ids": [lk["id"] for lk in evaluation["support_links"]],
+                    "receipt_ids": [r["id"] for r in evaluation["verification_receipts"]],
+                },
+                "evidence_records": [with_record_digest(e) for e in linked_ev],
+                "support_links": links_out,
+                "verification_receipts": receipts_out,
                 "artifact_version": f"v{ms_version}",
                 "release_policy": release_policy,
             }
         )
 
-    pack = {
-        "schema": SCHEMA_FACT_PACK,
-        "generated_at": utc_now_iso(),
+    generated_at = utc_now_iso()
+    pack: Dict[str, Any] = {
+        "schema": SCHEMA_FACT_PACK if schema_version == "1" else SCHEMA_FACT_PACK_V2,
+        "generated_at": generated_at,
         "project_id": project_id,
         "fact_count": len(facts),
         "excluded_unverified_claim_ids": excluded_ids,
+        "exclusion_reasons": exclusion_reasons,
         "facts": facts,
-        "boundary": "Downstream writers (e.g., Folovo) must preserve scope, conditions, and limitations and run their own delivery checks.",
+        "withdrawals": withdrawals if schema_version == "2" else [],
+        "compatibility": {
+            "legacy_schema": SCHEMA_FACT_PACK,
+            "legacy_policy": "candidate_only: legacy /1 packs and unproven statuses never enter formal evidence without /2 receipts",
+            "omission_policy": "excluded_unverified_claim_ids never retracts active items; only verified withdrawals do",
+        },
+        "boundary": "Downstream writers (e.g., Folovo) must verify embedded record hashes and receipts, preserve scope, conditions and limitations, and run their own delivery checks.",
     }
+    if schema_version == "2":
+        pack["pack_digest"] = canonical_sha256(
+            {
+                "project_id": project_id,
+                "generated_at": generated_at,
+                "facts": facts,
+                "withdrawals": withdrawals,
+                "excluded_unverified_claim_ids": excluded_ids,
+            }
+        )
     dest = (out_file or (store.project_dir(project_id) / "releases" / "scientific-fact-pack.json")).resolve()
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(pack, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

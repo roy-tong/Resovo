@@ -33,7 +33,7 @@ from .discovery import (
     register_opportunity,
 )
 from .economics import build_economics_report
-from .episodes import finish_episode, record_episode_action, resume_episode, start_episode
+from .episodes import enforce_episode_guard, finish_episode, record_episode_action, resume_episode, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
 from .gate import evaluate_gate
 from .importer import import_workspace
@@ -490,8 +490,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.format == "bundle":
                 _print(export_integrity_bundle(store, args.project, out, scope=args.scope))
             else:
-                _print(export_scientific_fact_pack(store, args.project, out))
+                _print(export_scientific_fact_pack(store, args.project, out, schema_version=args.schema_version))
             return 0
+
+        if args.command == "claim":
+            if args.claim_cmd == "transition":
+                enforce_episode_guard(
+                    store,
+                    args.project,
+                    getattr(args, "episode_id", None),
+                    action=f"claim_transition:{args.status}",
+                    required_permission="create_artifacts",
+                )
+                _print(store.transition_claim_status(args.project, args.claim_id, args.status, note=args.note))
+                return 0
 
         if args.command == "episode":
             if args.ep_cmd == "start":

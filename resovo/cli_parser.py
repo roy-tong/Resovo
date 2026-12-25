@@ -66,6 +66,15 @@ def build_parser() -> argparse.ArgumentParser:
     r_clm.add_argument("--limitation", action="append", default=[])
     r_clm.add_argument("--condition", action="append", default=[])
 
+    p_clm = sub.add_parser("claim", help="Evidence-backed claim status transitions.")
+    clm_sub = p_clm.add_subparsers(dest="claim_cmd", required=True)
+    clm_tr = clm_sub.add_parser("transition")
+    clm_tr.add_argument("--project", required=True)
+    clm_tr.add_argument("--claim-id", required=True)
+    clm_tr.add_argument("--status", required=True, choices=("SUPPORTED", "VERIFIED"))
+    clm_tr.add_argument("--note", default="")
+    clm_tr.add_argument("--episode-id", default="")
+
     r_ev = rec_sub.add_parser("evidence")
     r_ev.add_argument("--project", required=True)
     r_ev.add_argument("--id", default=None)
@@ -197,6 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp = sub.add_parser("export", help="Export Integrity Bundle or Scientific Fact Pack.")
     p_exp.add_argument("--project", required=True)
     p_exp.add_argument("--format", choices=("bundle", "fact-pack"), default="bundle")
+    p_exp.add_argument("--schema-version", choices=("1", "2"), default="2")
     p_exp.add_argument("--out", default=None)
     p_exp.add_argument("--scope", default="submission_ready")
 

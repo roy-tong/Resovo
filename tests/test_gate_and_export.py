@@ -13,6 +13,7 @@ from resovo.receipt import run_receipt
 from resovo.schemas import Claim, Judgment
 from resovo.store import ResearchStore
 from resovo.sync import register_artifact
+from resovo.benchmark_fixtures import seed_verified_claim
 
 
 class TestGateAndExport(unittest.TestCase):
@@ -93,18 +94,14 @@ class TestGateAndExport(unittest.TestCase):
         self.assertEqual(sub_gate["verdict"], "PASS")
 
     def test_exports_10_item_bundle_and_filtered_fact_pack(self) -> None:
-        self.store.put_primitive(
-            "claim",
-            Claim(
-                id="CLM-SUP",
-                project_id="paper",
-                claim_type="engineering",
-                statement="Two verifiers sharing a filter can agree on the wrong bill.",
-                status="SUPPORTED",
-                scope="constructed counterexample",
-                limitations=["Does not establish real-world enterprise prevalence."],
-            ).to_dict(),
-        )
+        seed_verified_claim(self.store, dict(
+            id="CLM-SUP",
+            project_id="paper",
+            claim_type="engineering",
+            statement="Two verifiers sharing a filter can agree on the wrong bill.",
+            scope="constructed counterexample",
+            limitations=["Does not establish real-world enterprise prevalence."],
+        ), target_status="SUPPORTED")
         self.store.put_primitive(
             "claim",
             Claim(
@@ -124,7 +121,10 @@ class TestGateAndExport(unittest.TestCase):
 
         fp = export_scientific_fact_pack(self.store, "paper")
         pack = json.loads(Path(fp["output_file"]).read_text(encoding="utf-8"))
-        self.assertEqual(pack["schema"], "resovo.scientific-fact-pack/1")
+        self.assertEqual(pack["schema"], "resovo.scientific-fact-pack/2")
+        self.assertTrue(pack["facts"][0]["evidence_records"])
+        legacy = export_scientific_fact_pack(self.store, "paper", schema_version="1")
+        self.assertEqual(legacy["pack"]["schema"], "resovo.scientific-fact-pack/1")
         self.assertEqual(pack["fact_count"], 1)
         self.assertEqual(pack["facts"][0]["claim_id"], "CLM-SUP")
         self.assertIn("CLM-PROP", pack["excluded_unverified_claim_ids"])

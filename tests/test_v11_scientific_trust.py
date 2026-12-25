@@ -27,6 +27,7 @@ from resovo.schemas import Claim, Evidence, Issue, Judgment, Link
 from resovo.skill_assets import install_skill, verify_skill_bundle
 from resovo.store import ResearchStore
 from resovo.sync import diff_files_and_state, register_artifact, sync_workspace
+from resovo.benchmark_fixtures import seed_verified_claim
 
 
 def _make_minimal_pdf(lines: list[str]) -> bytes:
@@ -72,16 +73,10 @@ class TestV11ScientificTrust(unittest.TestCase):
     # --- RES-101 & RES-102: Immutable Checkpoints & True Inter-Version Delta Q ---
     def test_checkpoints_and_true_delta_q_reject_false_progress(self) -> None:
         # Without any checkpoint, existing verified claim must NOT report 'improved'
-        self.store.put_primitive(
-            "claim",
-            Claim(
-                id="CLM-OLD",
-                project_id="p",
-                claim_type="empirical",
-                statement="Pre-existing verified claim from V6",
-                status="VERIFIED",
-            ).to_dict(),
-        )
+        seed_verified_claim(self.store, dict(
+            id="CLM-OLD", project_id="p", claim_type="empirical",
+            statement="Pre-existing verified claim from V6",
+        ))
         no_cp_report = build_progress_report(self.store, "p")
         self.assertEqual(no_cp_report["comparison_mode"], "no_baseline_checkpoint")
         self.assertEqual(no_cp_report["delta_q_vector"]["E_evidence"], "indeterminate")
@@ -114,16 +109,10 @@ class TestV11ScientificTrust(unittest.TestCase):
         self.assertEqual(diff_res["progress_signal"], "TEXT_CHANGED_NO_NEW_VERIFICATION")
 
         # Now add genuine new verified theorem & new passing receipt => VERIFIED_ADVANCEMENT
-        self.store.put_primitive(
-            "claim",
-            Claim(
-                id="CLM-THM",
-                project_id="p",
-                claim_type="theorem",
-                statement="New Theorem 2 under non-convex cost",
-                status="VERIFIED",
-            ).to_dict(),
-        )
+        seed_verified_claim(self.store, dict(
+            id="CLM-THM", project_id="p", claim_type="theorem",
+            statement="New Theorem 2 under non-convex cost",
+        ))
         run_receipt(self.store, "p", [sys.executable, "-c", "print('new_pass')"])
         cp_v7 = create_checkpoint(self.store, "p", label="V7")
         self.assertEqual(len(list_checkpoints(self.store, "p")), 2)
@@ -243,10 +232,7 @@ class TestV11ScientificTrust(unittest.TestCase):
         ms.write_text("# Paper\n## AI-Assistance Disclosure\nAI assisted.\n", encoding="utf-8")
         ms_art = register_artifact(self.store, "p", ms, role="manuscript")
         run_receipt(self.store, "p", [sys.executable, "-c", "print('ok')"])
-        self.store.put_primitive(
-            "claim",
-            Claim(id="CLM-1", project_id="p", claim_type="theorem", statement="T1", status="VERIFIED").to_dict(),
-        )
+        seed_verified_claim(self.store, dict(id="CLM-1", project_id="p", claim_type="theorem", statement="T1"))
 
         # 1. MCP attempting direct HUMAN_SIGNED must fail
         forged = handle_rpc(
@@ -364,7 +350,9 @@ class TestV11ScientificTrust(unittest.TestCase):
 
         c_cur = self.store.get_primitive("p", "claim", "CLM-1")
         c_upd = dict(c_cur, statement="T1 silently edited after signoff")
-        self.store.put_primitive("claim", c_upd)
+        with self.assertRaises(ValueError):
+            self.store.put_primitive("claim", c_upd)
+        self.store.put_primitive("claim", dict(c_upd, status="CONTESTED"))
         g_after_claim = evaluate_gate(self.store, "p", scope="submission_ready")
         self.assertEqual(g_after_claim["release_state"], "HOLD")
         self.assertTrue(any("human_author_signoff" in b for b in g_after_claim["blockers"]))
@@ -380,10 +368,7 @@ class TestV11ScientificTrust(unittest.TestCase):
         data_a.write_text("x\n1\n", encoding="utf-8")
         data_b.write_text("x\n2\n", encoding="utf-8")
 
-        self.store.put_primitive(
-            "claim",
-            Claim(id="CLM-EXP", project_id="p", claim_type="empirical", statement="Dual dataset result", status="VERIFIED").to_dict(),
-        )
+        seed_verified_claim(self.store, dict(id="CLM-EXP", project_id="p", claim_type="empirical", statement="Dual dataset result"))
         res = run_receipt(
             self.store,
             "p",
@@ -407,13 +392,14 @@ class TestV11ScientificTrust(unittest.TestCase):
 
         # Re-run fresh receipt & verify missing-file deletion ALSO propagates invalidation!
         cur_exp = self.store.get_primitive("p", "claim", "CLM-EXP")
-        self.store.put_primitive("claim", dict(cur_exp, statement="Re-verified", status="VERIFIED"))
+        self.store.put_primitive("claim", dict(cur_exp, statement="Re-verified", status="PROPOSED"))
         res2 = run_receipt(
             self.store,
             "p",
             [sys.executable, "-c", "print('ran2')"],
             input_files=[data_a],
             claim_ids=["CLM-EXP"],
+            implementation_independence="independent_recheck_runner",
         )
         data_a.unlink()
         sync2 = sync_workspace(self.store, "p")
@@ -475,7 +461,7 @@ class TestV11ScientificTrust(unittest.TestCase):
         )
         self.assertEqual(c1["version"], 1)
         with self.assertRaises(ValueError):
-            self.store.put_primitive("claim", dict(c1, status="VERIFIED"))
+            self.store.transition_claim_status("p", c1["id"], "VERIFIED")
         c2 = self.store.put_primitive("claim", dict(c1, status="CONTESTED"))
         self.assertEqual(c2["version"], 2)
 

@@ -442,6 +442,15 @@ class ResearchStoreGovernanceMixin:
             confirmation_channel=confirmation_channel,
         )
         saved = self.put_primitive("judgment", j.to_dict(), caller_channel="trusted_kernel")
+        from .claim_trust import ClaimTransitionError
+
+        for cid in selected_claim_ids:
+            try:
+                current_claim = self.get_primitive(project_id, "claim", cid)
+                if current_claim is not None and current_claim.get("status") in ("PROPOSED", "OBSERVED", "SUPPORTED", "CONTESTED"):
+                    self.transition_claim_status(project_id, cid, "VERIFIED", note=f"Approved by {saved['id']}")
+            except ClaimTransitionError:
+                pass
         self._append_event(
             project_id,
             "human_signoff_recorded",
