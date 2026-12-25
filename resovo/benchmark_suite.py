@@ -33,6 +33,7 @@ from .progress import build_progress_report
 from .provenance import build_contribution_provenance_report, record_contribution_step
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link
+from .benchmark_fixtures import seed_verified_claim
 from .store import ResearchStore
 from .sync import diff_files_and_state, register_artifact, sync_workspace
 
@@ -304,7 +305,7 @@ def _run_progress_tasks(root: Path) -> List[Dict[str, Any]]:
     # PROG-01 (neg): Without checkpoint, existing verified claim does NOT report improved
     def t01() -> bool:
         s, _ = _fresh_project(root, "p01")
-        s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="empirical", statement="Old", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="C1", project_id="p", claim_type="empirical", statement="Old"))
         r = build_progress_report(s, "p")
         return r["delta_q_vector"]["E_evidence"] == "indeterminate" and r["overall_scientific_progress"] == "NO_VERIFIED_DELTA"
 
@@ -328,7 +329,7 @@ def _run_progress_tasks(root: Path) -> List[Dict[str, Any]]:
     # PROG-04 (neg): Identical state across V6->V7 yields NO_VERIFIED_DELTA
     def t04() -> bool:
         s, _ = _fresh_project(root, "p04")
-        s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="empirical", statement="Same", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="C1", project_id="p", claim_type="empirical", statement="Same"))
         create_checkpoint(s, "p", label="V6")
         r = build_progress_report(s, "p", baseline_checkpoint="V6")
         return r["overall_scientific_progress"] == "NO_VERIFIED_DELTA" and r["delta_q_vector"]["E_evidence"] == "unchanged"
@@ -347,7 +348,7 @@ def _run_progress_tasks(root: Path) -> List[Dict[str, Any]]:
     def t06() -> bool:
         s, _ = _fresh_project(root, "p06")
         create_checkpoint(s, "p", label="V1")
-        s.put_primitive("claim", Claim(id="T1", project_id="p", claim_type="theorem", statement="Theorem 1", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="T1", project_id="p", claim_type="theorem", statement="Theorem 1"))
         r = build_progress_report(s, "p", baseline_checkpoint="V1")
         return r["delta_q_vector"]["T_theory"] == "improved" and r["delta_q_vector"]["E_evidence"] == "improved"
 

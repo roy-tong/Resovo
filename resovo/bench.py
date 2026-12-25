@@ -25,6 +25,7 @@ from .discovery import record_go_no_go, register_opportunity
 from .gate import evaluate_gate
 from .progress import build_progress_report
 from .receipt import run_receipt
+from .benchmark_fixtures import seed_verified_claim
 from .schemas import Claim, Issue, Judgment, Link
 from .store import ResearchStore
 from .sync import register_artifact, sync_workspace
@@ -337,14 +338,8 @@ def run_builtin_regression_bench() -> Dict[str, Any]:
         )
 
         # Case 2 (functional_invariant): Typed dependency invalidation precision & recall
-        store.put_primitive(
-            "claim",
-            Claim(id="C_DEP", project_id="reg", claim_type="theorem", statement="Depends on paper", status="VERIFIED").to_dict(),
-        )
-        store.put_primitive(
-            "claim",
-            Claim(id="C_REL", project_id="reg", claim_type="observation", statement="Unrelated note", status="VERIFIED").to_dict(),
-        )
+        seed_verified_claim(store, dict(id="C_DEP", project_id="reg", claim_type="theorem", statement="Depends on paper"))
+        seed_verified_claim(store, dict(id="C_REL", project_id="reg", claim_type="observation", statement="Unrelated note"))
         store.put_primitive(
             "link",
             Link(id="L_DEP", project_id="reg", source_id="C_DEP", target_id=art["id"], relation="depends_on").to_dict(),
@@ -490,10 +485,7 @@ def run_builtin_regression_bench() -> Dict[str, Any]:
         ws2 = root / "ws2"
         ws2.mkdir()
         store.create_project("delta_proj", "Delta Check", workspace_root=ws2)
-        store.put_primitive(
-            "claim",
-            Claim(id="CLM-S1", project_id="delta_proj", claim_type="empirical", statement="Stable result", status="VERIFIED").to_dict(),
-        )
+        seed_verified_claim(store, dict(id="CLM-S1", project_id="delta_proj", claim_type="empirical", statement="Stable result"))
         cp1 = create_checkpoint(store, "delta_proj", label="V6")
         prog_same = build_progress_report(store, "delta_proj", baseline_checkpoint=cp1["id"])
         case6_pass = (

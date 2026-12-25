@@ -11,6 +11,7 @@ from .gate import evaluate_gate
 from .provenance import build_contribution_provenance_report, record_contribution_step
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link
+from .benchmark_fixtures import seed_verified_claim
 from .store import ResearchStore
 from .sync import diff_files_and_state, register_artifact, sync_workspace
 
@@ -35,8 +36,8 @@ def _run_dependency_tasks(root: Path) -> List[Dict[str, Any]]:
         f = ws / "a.md"
         f.write_text("v1", encoding="utf-8")
         art = register_artifact(s, "p", f, role="manuscript")
-        s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="assumption", statement="A1", status="VERIFIED").to_dict())
-        s.put_primitive("claim", Claim(id="C2", project_id="p", claim_type="theorem", statement="T1", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="C1", project_id="p", claim_type="assumption", statement="A1"))
+        seed_verified_claim(s, dict(id="C2", project_id="p", claim_type="theorem", statement="T1"))
         s.put_primitive("link", Link(id="L1", project_id="p", source_id="C1", target_id=art["id"], relation="depends_on").to_dict())
         s.put_primitive("link", Link(id="L2", project_id="p", source_id="C2", target_id="C1", relation="computed_from").to_dict())
         f.write_text("v2", encoding="utf-8")
@@ -49,7 +50,7 @@ def _run_dependency_tasks(root: Path) -> List[Dict[str, Any]]:
         f = ws / "a.md"
         f.write_text("v1", encoding="utf-8")
         art = register_artifact(s, "p", f, role="manuscript")
-        s.put_primitive("claim", Claim(id="C_REL", project_id="p", claim_type="observation", statement="Note", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="C_REL", project_id="p", claim_type="observation", statement="Note"))
         s.put_primitive("link", Link(id="L1", project_id="p", source_id="C_REL", target_id=art["id"], relation="related_to").to_dict())
         f.write_text("v2", encoding="utf-8")
         sync_workspace(s, "p")
@@ -61,7 +62,7 @@ def _run_dependency_tasks(root: Path) -> List[Dict[str, Any]]:
         f = ws / "a.md"
         f.write_text("v1", encoding="utf-8")
         art = register_artifact(s, "p", f, role="manuscript")
-        s.put_primitive("claim", Claim(id="C_INF", project_id="p", claim_type="theorem", statement="Inf", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="C_INF", project_id="p", claim_type="theorem", statement="Inf"))
         s.put_primitive("link", Link(id="L1", project_id="p", source_id="C_INF", target_id=art["id"], relation="depends_on", confidence="inferred_semantic").to_dict())
         f.write_text("v2", encoding="utf-8")
         inv = sync_workspace(s, "p")["invalidations"][0]
@@ -84,7 +85,7 @@ def _run_dependency_tasks(root: Path) -> List[Dict[str, Any]]:
         s, ws = _fresh_project(root, "dep05")
         inp = ws / "params.json"
         inp.write_text('{"k":1}', encoding="utf-8")
-        s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="empirical", statement="E1", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="C1", project_id="p", claim_type="empirical", statement="E1"))
         rc = run_receipt(s, "p", [sys.executable, "-c", "print('ok')"], input_files=[inp], claim_ids=["C1"])["receipt"]
         inp.write_text('{"k":2}', encoding="utf-8")
         inv = sync_workspace(s, "p")["invalidations"][0]
@@ -105,7 +106,7 @@ def _run_dependency_tasks(root: Path) -> List[Dict[str, Any]]:
         s, ws = _fresh_project(root, "dep07")
         sc = ws / "check.py"
         sc.write_text("print('ok')\n", encoding="utf-8")
-        s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="theorem", statement="T1", status="VERIFIED").to_dict())
+        seed_verified_claim(s, dict(id="C1", project_id="p", claim_type="theorem", statement="T1"))
         s.put_primitive("issue", Issue(id="I1", project_id="p", issue_type="counterexample", severity="critical", title="Check T1", affected_ids=["C1"]).to_dict())
         rc = run_receipt(s, "p", [sys.executable, "check.py"], input_files=[sc], claim_ids=["C1"])["receipt"]
         s.close_issue("p", "I1", receipt_ids=[rc["id"]], closed_by="agent")
@@ -225,9 +226,9 @@ def _run_author_tasks(root: Path) -> List[Dict[str, Any]]:
         ms = ws / "paper.md"
         ms.write_text("# P\nGenerative AI assisted drafting.\n", encoding="utf-8")
         register_artifact(s, "p", ms, role="manuscript")
-        c = s.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="theorem", statement="T1", status="VERIFIED").to_dict())
+        c = seed_verified_claim(s, dict(id="C1", project_id="p", claim_type="theorem", statement="T1"))
         s.record_human_signoff("p", actor_name="Researcher", summary="Signed", confirmation_channel="cli_confirmed")
-        s.put_primitive("claim", dict(c, statement="T1 mutated"))
+        s.put_primitive("claim", dict(c, statement="T1 mutated", status="CONTESTED"))
         g = evaluate_gate(s, "p", scope="submission_ready")
         return any("human_author_signoff" in b for b in g["blockers"])
 

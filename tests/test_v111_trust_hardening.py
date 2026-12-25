@@ -20,6 +20,7 @@ from resovo.receipt import run_receipt
 from resovo.schemas import Claim, Evidence, Issue, Judgment, Link
 from resovo.store import ResearchStore
 from resovo.sync import register_artifact
+from resovo.benchmark_fixtures import seed_verified_claim
 
 
 class TestV111TrustHardening(unittest.TestCase):
@@ -167,8 +168,8 @@ class TestV111TrustHardening(unittest.TestCase):
         )
         register_artifact(self.store, "p", ms, role="manuscript")
         run_receipt(self.store, "p", [sys.executable, "-c", "print('ok')"])
-        self.store.put_primitive("claim", Claim(id="THM-1", project_id="p", claim_type="theorem", statement="Theorem 1", status="VERIFIED").to_dict())
-        self.store.put_primitive("claim", Claim(id="THM-2", project_id="p", claim_type="theorem", statement="Theorem 2", status="VERIFIED").to_dict())
+        seed_verified_claim(self.store, dict(id="THM-1", project_id="p", claim_type="theorem", statement="Theorem 1"))
+        seed_verified_claim(self.store, dict(id="THM-2", project_id="p", claim_type="theorem", statement="Theorem 2"))
 
         # RES-203: EXTERNAL_REVIEWED with empty source_ref and rationale MUST be rejected
         with self.assertRaises(ValueError):
@@ -197,6 +198,7 @@ class TestV111TrustHardening(unittest.TestCase):
                 decision_type="claim_verification",
                 summary="Verified THM-1 only",
                 target_ids=["THM-1"],
+                target_versions={"THM-1": int(self.store.get_primitive("p", "claim", "THM-1")["version"])},
                 confirmation_channel="cli_confirmed",
             ).to_dict(),
         )
@@ -214,6 +216,7 @@ class TestV111TrustHardening(unittest.TestCase):
                 decision_type="claim_verification",
                 summary="Verified THM-2",
                 target_ids=["THM-2"],
+                target_versions={"THM-2": int(self.store.get_primitive("p", "claim", "THM-2")["version"])},
                 confirmation_channel="cli_confirmed",
             ).to_dict(),
         )
@@ -253,7 +256,7 @@ class TestV111TrustHardening(unittest.TestCase):
         art_b = register_artifact(self.store, "p", ms_b, role="manuscript")
 
         # Paper A has valid claim + passing receipt; Paper B has REFUTED claim + FAILED receipt
-        self.store.put_primitive("claim", Claim(id="CLM-A", project_id="p", claim_type="empirical", statement="Paper A claim", status="VERIFIED", manuscript_id=art_a["id"]).to_dict())
+        seed_verified_claim(self.store, dict(id="CLM-A", project_id="p", claim_type="empirical", statement="Paper A claim", manuscript_id=art_a["id"]))
         self.store.put_primitive("claim", Claim(id="CLM-B", project_id="p", claim_type="theorem", statement="Paper B broken theorem", status="REFUTED", manuscript_id=art_b["id"]).to_dict())
         run_receipt(self.store, "p", [sys.executable, "-c", "print('a_ok')"], claim_ids=["CLM-A"], manuscript_id=art_a["id"])
         run_receipt(self.store, "p", [sys.executable, "-c", "import sys; sys.exit(1)"], claim_ids=["CLM-B"], manuscript_id=art_b["id"])
@@ -296,7 +299,7 @@ class TestV111TrustHardening(unittest.TestCase):
         ms.write_text("# Paper\nGenerative AI assisted drafting.\n", encoding="utf-8")
         register_artifact(self.store, "p", ms, role="manuscript")
         create_checkpoint(self.store, "p", label="V6")
-        self.store.put_primitive("claim", Claim(id="C-V7", project_id="p", claim_type="theorem", statement="Theorem V7", status="VERIFIED").to_dict())
+        seed_verified_claim(self.store, dict(id="C-V7", project_id="p", claim_type="theorem", statement="Theorem V7"))
         create_checkpoint(self.store, "p", label="V7")
 
         rep_before_v8 = build_progress_report(self.store, "p", baseline_checkpoint="V6", target_checkpoint="V7")

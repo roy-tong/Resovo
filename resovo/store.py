@@ -453,9 +453,36 @@ class ResearchStore(ResearchStoreGovernanceMixin):
         pdir = self.project_dir(project_id)
         if not pdir.is_dir():
             raise KeyError(f"Project not initialized: {project_id}")
+        from .claim_trust import (
+            SUPPORT_LINK_RELATIONS,
+            ClaimTransitionError,
+            evaluate_store_claim,
+            record_statement_digest,
+        )
+
+        record = dict(record)
+        if kind == "claim":
+            record["verification_authority"] = "PROPOSED"
         with file_lock(self.home / ".resovo.lock"):
             prev = self.get_latest_map(project_id, kind).get(record.get("id", ""))
             validated = validate_primitive_record(kind, record, prev=prev)
+            if kind == "link" and validated.get("relation") in SUPPORT_LINK_RELATIONS:
+                claim_row = self.get_latest_map(project_id, "claim").get(validated["source_id"])
+                if claim_row is not None:
+                    validated["claim_digest"] = record_statement_digest(claim_row)
+            if kind == "claim" and validated.get("status") in ("SUPPORTED", "VERIFIED"):
+                if validated.get("lifecycle_scope", "active") != "active":
+                    raise ClaimTransitionError(
+                        f"Claim {validated['id']} cannot be {validated['status']} while lifecycle_scope={validated.get('lifecycle_scope')}."
+                    )
+                verdict = evaluate_store_claim(self, project_id, validated)
+                need_key = "can_verified" if validated["status"] == "VERIFIED" else "can_supported"
+                if not verdict[need_key]:
+                    raise ClaimTransitionError(
+                        f"Claim {validated['id']} cannot transition to {validated['status']}: "
+                        + "; ".join(verdict["reasons"])
+                    )
+                validated["verification_authority"] = verdict["derived_authority"]
             _append_jsonl(pdir / self.PRIMITIVE_FILES[kind], validated)
             self._index_record(kind, validated)
             self._append_event(
@@ -505,6 +532,23 @@ class ResearchStore(ResearchStoreGovernanceMixin):
                         payload,
                     ),
                 )
+
+    def transition_claim_status(
+        self,
+        project_id: str,
+        claim_id: str,
+        target_status: str,
+        *,
+        note: str = "",
+    ) -> Dict[str, Any]:
+        """Promote or demote a claim through the unified evidence-backed validator."""
+        current = self.get_primitive(project_id, "claim", claim_id)
+        if current is None:
+            raise KeyError(f"Unknown claim: {claim_id}")
+        updated = dict(current, status=target_status)
+        if note:
+            updated["occurred_at"] = utc_now_iso()
+        return self.put_primitive("claim", updated, caller_channel="kernel_transition")
 
     def get_latest_map(self, project_id: str, kind: str) -> Dict[str, Dict[str, Any]]:
         """Return latest state per ID by replaying append-only JSONL."""

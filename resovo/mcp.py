@@ -28,6 +28,7 @@ from .discovery import build_novelty_dossier, record_mvr_result, register_opport
 from .economics import build_economics_report
 from .episodes import enforce_episode_guard, finish_episode, record_episode_action, resume_episode, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
+from .mcp_validation import episode_schema_allof, error_payload as _mcp_error_payload, validate_tool_call as _validate_mcp_args
 from .gate import evaluate_gate
 from .literature import extract_and_register_references
 from .memory import build_research_memory, build_session_handoff, query_cross_project_failures
@@ -126,6 +127,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "status": {"type": "string"},
                 "stop_reason": {"type": "string"},
             },
+            "allOf": episode_schema_allof(),
         },
     },
     {
@@ -243,6 +245,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
 
 
 def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    _validate_mcp_args(name, args, MCP_TOOLS)
     if name == "resovo_status":
         pid = args.get("project_id")
         res = _status_payload(store, pid)
@@ -604,7 +607,9 @@ def handle_rpc(store: ResearchStore, req: Dict[str, Any]) -> Optional[Dict[str, 
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
     if method == "tools/call":
         try:
-            out = dispatch_tool(store, params["name"], params.get("arguments") or {})
+            if not isinstance(params, dict) or "name" not in params:
+                raise KeyError("name")
+            out = dispatch_tool(store, str(params["name"]), params.get("arguments") or {})
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -618,7 +623,7 @@ def handle_rpc(store: ResearchStore, req: Dict[str, Any]) -> Optional[Dict[str, 
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {
-                    "content": [{"type": "text", "text": json.dumps({"error": type(exc).__name__, "message": str(exc)})}],
+                    "content": [{"type": "text", "text": json.dumps(_mcp_error_payload(exc), ensure_ascii=False)}],
                     "isError": True,
                 },
             }

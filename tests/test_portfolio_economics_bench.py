@@ -12,6 +12,7 @@ from resovo.portfolio import check_cross_paper_overlap, portfolio_overview
 from resovo.schemas import Claim
 from resovo.store import ResearchStore
 from resovo.sync import register_artifact
+from resovo.benchmark_fixtures import seed_verified_claim
 
 
 class TestPortfolioEconomicsBench(unittest.TestCase):
@@ -35,26 +36,18 @@ class TestPortfolioEconomicsBench(unittest.TestCase):
         register_artifact(self.store, "paper_a", self.ws1 / "data.csv", role="dataset")
         register_artifact(self.store, "paper_b", self.ws2 / "data_copy.csv", role="dataset")
 
-        self.store.put_primitive(
-            "claim",
-            Claim(
-                id="CA1",
-                project_id="paper_a",
-                claim_type="engineering",
-                statement="Two verifiers sharing an upstream filter agree on wrong agent bills",
-                status="SUPPORTED",
-            ).to_dict(),
-        )
-        self.store.put_primitive(
-            "claim",
-            Claim(
-                id="CB1",
-                project_id="paper_b",
-                claim_type="engineering",
-                statement="Two verifiers sharing an upstream filter agree on wrong agent bills",
-                status="SUPPORTED",
-            ).to_dict(),
-        )
+        seed_verified_claim(self.store, dict(
+            id="CA1",
+            project_id="paper_a",
+            claim_type="engineering",
+            statement="Two verifiers sharing an upstream filter agree on wrong agent bills",
+        ), target_status="SUPPORTED")
+        seed_verified_claim(self.store, dict(
+            id="CB1",
+            project_id="paper_b",
+            claim_type="engineering",
+            statement="Two verifiers sharing an upstream filter agree on wrong agent bills",
+        ), target_status="SUPPORTED")
 
         ov = check_cross_paper_overlap(self.store)
         self.assertFalse(ov["zero_active_artifact_overlap"])

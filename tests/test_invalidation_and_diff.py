@@ -9,6 +9,7 @@ from resovo.invalidation import propagate_invalidation
 from resovo.schemas import Claim, Evidence, Issue, Link
 from resovo.store import ResearchStore
 from resovo.sync import diff_files_and_state, register_artifact, sync_workspace
+from resovo.benchmark_fixtures import seed_verified_claim
 
 
 class TestInvalidationAndDiff(unittest.TestCase):
@@ -30,11 +31,9 @@ class TestInvalidationAndDiff(unittest.TestCase):
         art = register_artifact(self.store, "p1", ms, role="manuscript")
 
         # Claim A depends on artifact; Claim B depends on Claim A; Claim C is only related_to Claim A
+        from resovo.benchmark_fixtures import seed_verified_claim
         for cid, st in (("CLM-A", "VERIFIED"), ("CLM-B", "VERIFIED"), ("CLM-C", "VERIFIED"), ("CLM-D", "VERIFIED")):
-            self.store.put_primitive(
-                "claim",
-                Claim(id=cid, project_id="p1", claim_type="theorem", statement=cid, status=st).to_dict(),
-            )
+            seed_verified_claim(self.store, dict(id=cid, project_id="p1", claim_type="theorem", statement=cid))
         self.store.put_primitive(
             "evidence",
             Evidence(

@@ -7,9 +7,6 @@ OVO Lab verdict vocabulary so Resovo stays zero-dependency standalone.
 from __future__ import annotations
 
 import importlib
-import os
-import sys
-from pathlib import Path
 from typing import Any, Optional
 
 CANONICAL = (
@@ -45,35 +42,25 @@ _loaded = False
 
 
 def _load_ovo_verdicts() -> Optional[Any]:
+    """Use an installed ovo-lab verdicts module, else the canonical standalone fallback.
+
+    Never scans ancestor directories or mutates sys.path. Only a genuinely absent
+    ovo_acceptance package triggers the zero-dependency fallback; PermissionError,
+    SyntaxError or broken installed-package imports propagate and are reported.
+    """
     global _ovo_verdicts, _loaded
     if _loaded:
         return _ovo_verdicts
-    _loaded = True
     try:
         _ovo_verdicts = importlib.import_module("ovo_acceptance.verdicts")
-        return _ovo_verdicts
-    except ImportError:
-        pass
-    env = os.environ.get("OVO_LAB_HOME") or os.environ.get("OVO_ACCEPTANCE_HOME")
-    candidates = []
-    if env:
-        candidates.append(Path(env).expanduser())
-    for parent in Path(__file__).resolve().parents:
-        candidate = parent / "ovo-lab"
-        if (candidate / "ovo_acceptance" / "verdicts.py").is_file():
-            candidates.append(candidate)
-    for root in candidates:
-        root_str = str(root)
-        added = root_str not in sys.path
-        if added:
-            sys.path.insert(0, root_str)
-        try:
-            _ovo_verdicts = importlib.import_module("ovo_acceptance.verdicts")
-            return _ovo_verdicts
-        except ImportError:
-            if added and root_str in sys.path:
-                sys.path.remove(root_str)
-    return None
+    except ModuleNotFoundError as exc:
+        if exc.name and (exc.name == "ovo_acceptance" or exc.name.startswith("ovo_acceptance.")):
+            _ovo_verdicts = None
+        else:
+            _loaded = True
+            raise
+    _loaded = True
+    return _ovo_verdicts
 
 
 def aggregate(errors: int = 0, unchecked: int = 0, warnings: int = 0) -> str:
