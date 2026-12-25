@@ -71,6 +71,9 @@ print("WRONGLY_FALLBACK")
 
     def test_sixteen_cell_matrix_across_four_locations_and_four_commands(self):
         """4 location modes x {checkpoint, progress, gate, bundle} via real installed venvs."""
+        import importlib.util
+        if importlib.util.find_spec("build") is None and importlib.util.find_spec("setuptools") is None:
+            self.skipTest("wheel build tooling (build/setuptools) not installed in this environment")
         with tempfile.TemporaryDirectory(prefix="resovo-pkg-matrix-") as td:
             root = Path(td)
             pip_env = {k: v for k, v in os.environ.items() if not k.startswith(("PIP_", "PYTHON"))}
