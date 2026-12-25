@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.6 — 2026-12-25
+
+### Fixed
+
+- Lightweight `resovo.fast_cli` console entry now resolves `--version` dynamically from installed package metadata (replacing stale hardcoded `1.3.3` string that mismatched `pyproject.toml` / `__version__`), and syncs `pyproject.toml` package version (previously left at `1.3.4`) with `resovo.__version__` `1.3.6`.
+
+### Verification
+
+- Offline test suites pass; `pyproject.toml`, `resovo.__version__` and `resovo --version` all report `1.3.6`.
+
 ## 1.3.5 — 2026-12-25
 
 ### Fixed

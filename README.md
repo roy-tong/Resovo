@@ -7,7 +7,7 @@
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Status:** `v1.3.5` (OVO Lab Founder Self-Use Track — Scientific Trust, Boundary-Aware Research Memory & Statistical Rigor). Verified in CI: 76 unit/adversarial tests across Linux (Python 3.9/3.12), macOS, and Windows, plus the L1 60-task kernel contract suite (`60/60 PASS`, 0.0 critical false acceptance). Sanitized, CLI-reproducible L2 pilot Study Bundles are published in [`docs/studies/`](docs/studies/v12-dual-model-pilot-20261217/README.md) (`resovo bench --study docs/studies/v12-dual-model-pilot-20261217/study-scores.json`); broader multi-rater L2/L3 longitudinal validation remains ongoing. Resovo gate passes never substitute for human peer review.
+> **Status:** `v1.3.6` (OVO Lab Founder Self-Use Track — Scientific Trust, Boundary-Aware Research Memory & Statistical Rigor). Verified in CI: 76 unit/adversarial tests across Linux (Python 3.9/3.12), macOS, and Windows, plus the L1 60-task kernel contract suite (`60/60 PASS`, 0.0 critical false acceptance). Sanitized, CLI-reproducible L2 pilot Study Bundles are published in [`docs/studies/`](docs/studies/v12-dual-model-pilot-20261217/README.md) (`resovo bench --study docs/studies/v12-dual-model-pilot-20261217/study-scores.json`); broader multi-rater L2/L3 longitudinal validation remains ongoing. Resovo gate passes never substitute for human peer review.
 
 ---
 
