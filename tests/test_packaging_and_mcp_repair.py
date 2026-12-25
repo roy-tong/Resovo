@@ -21,10 +21,18 @@ REPO = Path(__file__).resolve().parents[1]
 class VerdictsImportBridgeTest(unittest.TestCase):
     def test_only_absent_ovo_acceptance_triggers_fallback_and_no_sys_path_mutation(self):
         code = r'''
-import json, pathlib, sys
+import importlib.abc, json, pathlib, sys
+
+class _BlockOvoAcceptance(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "ovo_acceptance" or fullname.startswith("ovo_acceptance."):
+            raise ModuleNotFoundError("No module named %r" % fullname, name=fullname)
+        return None
+
 mode = sys.argv[1]
 if mode == "absent":
-    sys.path.insert(0, sys.argv[2])  # resovo checkout only, no ovo-lab
+    sys.meta_path.insert(0, _BlockOvoAcceptance())  # simulate uninstalled ovo-lab even when pip-installed in site-packages
+    sys.path.insert(0, sys.argv[2])
 from resovo import verdicts
 before = list(sys.path)
 used = verdicts.using_family_module()

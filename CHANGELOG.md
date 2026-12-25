@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.5 — 2026-12-25
+
+### Fixed
+
+- Make `VerdictsImportBridgeTest` simulate genuinely absent `ovo_acceptance` with an explicit `sys.meta_path` import blocker so it also passes when ovo-lab is installed in the interpreter's site-packages (Family CI environment), without changing runtime import behavior.
+
+### Verification
+
+- Test verified in both clean environments (with `ovo-lab` installed on the `python3` PATH and without); full Resovo unit suite passes.
+
 ## 1.3.4 — 2026-12-25
 
 ### Added
