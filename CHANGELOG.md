@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.4 — 2026-12-25
+
+### Added
+
+- Export `resovo.scientific-fact-pack/2` schema URI and `ResearchStore.transition_claim_status` workflow with claim-trust chain checks bound to receipts and trust levels.
+
+### Fixed
+
+- MCP tool argument validation for requests and stricter offline fallback behavior; `verdicts` import fallback without `sys.path` mutation; package test skips 16-cell wheel matrix when `build`/`setuptools` unavailable; CLI and store packaging fixes.
+
+### Verification
+
+- Linux Python 3.9/3.12, Windows and macOS CI suites pass (76 local unit tests, 1 conditional skip).
+
 ## 1.3.3 — 2026-12-23
 
 ### Fixed
