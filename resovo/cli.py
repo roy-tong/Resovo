@@ -259,6 +259,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             _print(store.rebuild_index())
             return 0
 
+        if args.command == "deliver-pack":
+            from .deliver_pack import deliver_pack as _deliver_pack
+            payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
+            claims = payload if isinstance(payload, list) else payload.get("claims", [])
+            out_dir = Path(args.out_dir) if args.out_dir else None
+            _print(_deliver_pack(
+                pack_id=args.pack_id,
+                title=args.title,
+                claims=claims,
+                schema_version=args.schema_version,
+                out_dir=out_dir,
+            ))
+            return 0
+
         if args.command == "record":
             if args.kind == "artifact":
                 _print(

@@ -198,6 +198,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("--from-checkpoint", default=None)
     p_diff.add_argument("--to-checkpoint", default=None)
 
+    p_dp = sub.add_parser("deliver-pack", help="Export research pack with explicit schema version (1|2|both).")
+    p_dp.add_argument("--pack-id", required=True)
+    p_dp.add_argument("--title", required=True)
+    p_dp.add_argument("--input", required=True, help="JSON file containing claims array.")
+    p_dp.add_argument("--schema-version", choices=("1", "2", "both"), default="2")
+    p_dp.add_argument("--out-dir", default="")
+
     # gate & export
     p_gate = sub.add_parser("gate", help="Evaluate L1–L4 graded release gate over active paper closure.")
     p_gate.add_argument("--project", required=True)
