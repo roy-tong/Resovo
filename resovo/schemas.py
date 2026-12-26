@@ -159,6 +159,7 @@ CONFIRMATION_CHANNELS = (
     "cli_confirmed",
     "human_signoff_entry",
     "external_import",
+    "verified_human_receipt",
 )
 
 CONTRIBUTION_LEVELS = ("H1", "H2", "H3", "H4", "N/A")

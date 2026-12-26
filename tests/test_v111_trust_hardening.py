@@ -1,5 +1,6 @@
 """Targeted V1.1.1 Scientific Trust Hardening Negative & Adversarial Tests (RES-201..RES-215)."""
 from __future__ import annotations
+from tests.human_auth_kit import contribution_receipt, with_auto_signer
 
 import os
 import sys
@@ -160,6 +161,7 @@ class TestV111TrustHardening(unittest.TestCase):
         self.assertEqual(len(closed["satisfied_criteria"]), 2)
 
     # --- RES-203, RES-204, RES-205: Agent-Mode CLI Block, Full Claim Signoff Coverage & Whole-Manuscript Derivation Scope ---
+    @with_auto_signer
     def test_signoff_full_claim_coverage_whole_manuscript_derivation_and_agent_mode_guard(self) -> None:
         ms = self.ws / "paper.md"
         ms.write_text(
@@ -245,6 +247,7 @@ class TestV111TrustHardening(unittest.TestCase):
         self.assertTrue(any("human_author_signoff" in b and "THM-3" in b for b in g_new_claim["blockers"]))
 
     # --- RES-206: Paper-Level Claim Manifest & Cross-Paper Gate Isolation ---
+    @with_auto_signer
     def test_paper_level_manifest_isolates_paper_a_gate_from_paper_b_defects(self) -> None:
         (self.ws / "paper_a").mkdir()
         (self.ws / "paper_b").mkdir()
@@ -323,6 +326,7 @@ class TestV111TrustHardening(unittest.TestCase):
         self.assertEqual(rep_v8["progress_dimensions"]["manuscript_progress"], "degraded")
 
     # --- RES-210 & RES-212 & RES-215: Per-Layer Novelty Evidence, Provenance Binding & Paired 95% CI ---
+    @with_auto_signer
     def test_per_layer_novelty_strict_provenance_binding_and_six_arm_paired_ci(self) -> None:
         self.store.put_primitive("claim", Claim(id="C1", project_id="p", claim_type="theorem", statement="Mechanism").to_dict())
         self.store.put_primitive("evidence", Evidence(id="R1", project_id="p", evidence_class="literature_primary", summary="Ref 1", verification_status="PASS").to_dict())
@@ -346,10 +350,15 @@ class TestV111TrustHardening(unittest.TestCase):
                 contribution_kind="counterexample_discovery", summary="Found counterexample",
                 source_evidence_ids=["MISSING-EV"], confirmation_channel="cli_confirmed",
             )
+        receipt = contribution_receipt(
+            self.store, "p", contributor_type="HUMAN_SIGNED", contributor_name="Roy.Tong",
+            contribution_kind="counterexample_discovery", target_ids=["C1"], source_evidence_ids=["R1"],
+        )
         step = record_contribution_step(
             self.store, "p", contributor_type="HUMAN_SIGNED", contributor_name="Roy.Tong",
             contribution_kind="counterexample_discovery", summary="Found counterexample",
             target_ids=["C1"], source_evidence_ids=["R1"], confirmation_channel="cli_confirmed",
+            approval_receipt=receipt,
         )
         self.assertIn("R1", step["contribution"]["target_ids"])
 

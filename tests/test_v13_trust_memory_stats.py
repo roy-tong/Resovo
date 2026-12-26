@@ -1,5 +1,6 @@
 """Tests for Resovo v1.3.0 hardening & capabilities (RES-301 through RES-314)."""
 from __future__ import annotations
+from tests.human_auth_kit import with_auto_signer
 
 import os
 import sys
@@ -226,6 +227,7 @@ class TestV13TrustMemoryStats(unittest.TestCase):
         # Inter-rater spread on T1 trial s1 is |0.75 - 0.73| = 0.02
         self.assertAlmostEqual(res["inter_rater_mean_spread"], 0.02, places=3)
 
+    @with_auto_signer
     def test_res306_and_res308_manifest_coverage_and_version_bound_human_verification(self) -> None:
         ms = self.ws / "paper.md"
         ms.write_text(

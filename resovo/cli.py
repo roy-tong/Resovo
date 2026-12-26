@@ -346,12 +346,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 )
             elif args.kind == "judgment":
                 if args.actor_type == "HUMAN_SIGNED":
-                    channel = _confirm_human_entry(
-                        False,
-                        f"Recording HUMAN_SIGNED judgment in '{args.project}' as '{args.actor_name}': {args.summary}",
-                    )
-                else:
-                    channel = "kernel_api"
+                    raise PermissionError("Use `resovo signoff --approval-receipt FILE` with an external human approval receipt")
+                channel = "kernel_api"
                 j = Judgment(
                     id=make_id("JDG"),
                     project_id=args.project,
@@ -384,10 +380,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
 
         if args.command == "signoff":
-            channel = _confirm_human_entry(
-                args.confirm_human,
-                f"Signing off project '{args.project}' as '{args.by}': {args.summary}",
-            )
+            receipt = json.loads(Path(args.approval_receipt).read_text(encoding="utf-8")) if args.approval_receipt else None
             _print(
                 store.record_human_signoff(
                     args.project,
@@ -398,16 +391,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                     manuscript_ids=args.manuscript,
                     claim_ids=args.claim,
                     human_contribution_level=args.level,
-                    confirmation_channel=channel,
+                    approval_receipt=receipt,
                 )
             )
             return 0
 
         if args.command == "approve":
-            channel = _confirm_human_entry(
-                args.confirm_human,
-                f"Approving proposal '{args.proposal_id}' in project '{args.project}' as '{args.by}'",
-            )
+            receipt = json.loads(Path(args.approval_receipt).read_text(encoding="utf-8")) if args.approval_receipt else None
             _print(
                 store.approve_pending_judgment(
                     args.project,
@@ -415,7 +405,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     actor_name=args.by,
                     rationale=args.rationale,
                     human_contribution_level=args.level,
-                    confirmation_channel=channel,
+                    approval_receipt=receipt,
                 )
             )
             return 0
@@ -585,6 +575,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                         rationale=args.rationale,
                         human_contribution_level=args.level,
                         confirmation_channel=channel,
+                        approval_receipt=(
+                            json.loads(Path(args.approval_receipt).read_text(encoding="utf-8"))
+                            if args.actor_type == "HUMAN_SIGNED" and args.approval_receipt
+                            else None
+                        ),
                     )
                 )
             elif args.prov_cmd == "report":

@@ -1,5 +1,6 @@
 """Tests for V0.3 & V1.0: Portfolio Overlap, Research Economics, and Six-Arm Bench."""
 from __future__ import annotations
+from tests.human_auth_kit import with_auto_signer
 
 import tempfile
 import unittest
@@ -67,6 +68,7 @@ class TestPortfolioEconomicsBench(unittest.TestCase):
         self.assertAlmostEqual(econ["cost_ledger"]["total_usd_estimate"], 6.0, places=3)
         self.assertEqual(econ["metrics"]["marginal_progress_signal"], "DIMINISHING_RETURNS_HIGH_REWORK")
 
+    @with_auto_signer
     def test_six_arm_gains_and_builtin_regression_bench(self) -> None:
         boat = compute_six_arm_gains(0.50, 0.75, 0.65, 0.95)
         self.assertEqual(boat["classification"], "BOAT_SCALES_WITH_MODEL")

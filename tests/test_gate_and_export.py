@@ -1,5 +1,6 @@
 """Tests for RES-010: Graded 4-tier Gate, Over-claim & Disclosure checks, Bundle & Fact Pack."""
 from __future__ import annotations
+from tests.human_auth_kit import auto_human_signer
 
 import json
 import sys
@@ -75,19 +76,21 @@ class TestGateAndExport(unittest.TestCase):
         ms_art = register_artifact(self.store, "paper", ms, role="manuscript")
         register_artifact(self.store, "paper", csv_file, role="signoff_csv")
         run_receipt(self.store, "paper", [sys.executable, "-c", "print('ok')"])
-        self.store.put_primitive(
-            "judgment",
-            Judgment(
-                id="JDG-SIGN",
-                project_id="paper",
-                actor_type="HUMAN_SIGNED",
-                actor_name="Roy.Tong",
-                decision_type="signoff",
-                summary="Final author signoff",
-                target_ids=[ms_art["sha256"]],
-                human_contribution_level="H4",
-            ).to_dict(),
-        )
+        with auto_human_signer():
+            self.store.put_primitive(
+                "judgment",
+                Judgment(
+                    id="JDG-SIGN",
+                    project_id="paper",
+                    actor_type="HUMAN_SIGNED",
+                    actor_name="Roy.Tong",
+                    decision_type="signoff",
+                    summary="Final author signoff",
+                    target_ids=[ms_art["sha256"]],
+                    human_contribution_level="H4",
+                ).to_dict(),
+            )
+
 
         sub_gate = evaluate_gate(self.store, "paper", scope="submission_ready")
         self.assertEqual(sub_gate["release_state"], "SUBMISSION_READY")

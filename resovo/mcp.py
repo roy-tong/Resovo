@@ -606,10 +606,11 @@ def handle_rpc(store: ResearchStore, req: Dict[str, Any]) -> Optional[Dict[str, 
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
     if method == "tools/call":
+        from .mcp_validation import ResovoParamError
         try:
             if not isinstance(params, dict) or "name" not in params:
-                raise KeyError("name")
-            out = dispatch_tool(store, str(params["name"]), params.get("arguments") or {})
+                raise ResovoParamError("params.name is required", field="params.name")
+            out = dispatch_tool(store, str(params["name"]), params.get("arguments", {}))
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -618,6 +619,10 @@ def handle_rpc(store: ResearchStore, req: Dict[str, Any]) -> Optional[Dict[str, 
                     "isError": False,
                 },
             }
+        except ResovoParamError as exc:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {
+                "code": -32602, "message": str(exc), "data": exc.to_payload(),
+            }}
         except Exception as exc:
             return {
                 "jsonrpc": "2.0",

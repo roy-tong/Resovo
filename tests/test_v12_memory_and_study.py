@@ -3,6 +3,7 @@ CLI Six-Arm Study Runner, Elsevier Parenthesized DOI Extraction & New Skills
 (RES-214 / RES-215 / RES-217 / RES-218 / RES-219 / RES-220).
 """
 from __future__ import annotations
+from tests.human_auth_kit import with_auto_signer
 
 import io
 import json
@@ -68,6 +69,7 @@ class TestV12MemoryAndStudy(unittest.TestCase):
             ],
         )
 
+    @with_auto_signer
     def test_failure_memory_cross_project_reuse_and_handoff(self) -> None:
         # Project A: refuted mechanism, STOP Go/No-Go, exploratory failure, passing L2 receipt, literature
         self.store.put_primitive(

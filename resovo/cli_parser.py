@@ -147,7 +147,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_sign.add_argument("--manuscript", action="append", default=None)
     p_sign.add_argument("--claim", action="append", default=None)
     p_sign.add_argument("--level", default="H4")
-    p_sign.add_argument("--confirm-human", action="store_true", help="Explicitly confirm human invocation in non-TTY scripts.")
+    p_sign.add_argument("--confirm-human", action="store_true", help=argparse.SUPPRESS)
+    p_sign.add_argument("--approval-receipt", default="", help="External Ed25519 human approval receipt JSON.")
 
     p_app = sub.add_parser("approve", help="Approve a PENDING_HUMAN_APPROVAL proposal as a version-bound HUMAN_SIGNED judgment.")
     p_app.add_argument("--project", required=True)
@@ -155,7 +156,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_app.add_argument("--by", required=True)
     p_app.add_argument("--rationale", default="")
     p_app.add_argument("--level", default="H3")
-    p_app.add_argument("--confirm-human", action="store_true")
+    p_app.add_argument("--confirm-human", action="store_true", help=argparse.SUPPRESS)
+    p_app.add_argument("--approval-receipt", default="", help="External Ed25519 human approval receipt JSON.")
 
     # Scientific Checkpoints (RES-101)
     p_cp = sub.add_parser("checkpoint", help="Create or list immutable Scientific Checkpoints.")
@@ -278,6 +280,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr_rec.add_argument("--rationale", default="")
     pr_rec.add_argument("--level", default="N/A")
     pr_rec.add_argument("--confirm-human", action="store_true")
+    pr_rec.add_argument("--approval-receipt", default="")
     pr_rep = prov_sub.add_parser("report")
     pr_rep.add_argument("--project", required=True)
 

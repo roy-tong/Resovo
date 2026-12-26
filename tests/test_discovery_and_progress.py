@@ -1,5 +1,6 @@
 """Tests for V0.2: Discovery (8-dim screening, 7-layer Novelty, MVR, Go/No-Go) & Progress/Alignment."""
 from __future__ import annotations
+from tests.human_auth_kit import with_auto_signer
 
 import tempfile
 import unittest
@@ -31,6 +32,7 @@ class TestDiscoveryAndProgress(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    @with_auto_signer
     def test_opportunity_screening_and_go_no_go_stop(self) -> None:
         res = register_opportunity(
             self.store,

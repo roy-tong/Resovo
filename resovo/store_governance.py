@@ -348,11 +348,12 @@ class ResearchStoreGovernanceMixin:
         issue_scope: Optional[List[str]] = None,
         human_contribution_level: str = "H4",
         confirmation_channel: str = "human_signoff_entry",
+        approval_receipt: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Independent human signoff bound to exact manuscript SHA-256 & claim versions (RES-105/106)."""
-        if confirmation_channel not in ("cli_interactive", "cli_confirmed", "human_signoff_entry"):
+        if not isinstance(approval_receipt, dict):
             raise PermissionError(
-                f"Human signoff requires an independent confirmation channel, got '{confirmation_channel}'."
+                "Human signoff requires an external signed approval receipt; TTY, --confirm-human and environment variables are not authority."
             )
         if not actor_name.strip():
             raise ValueError("Human signoff requires a non-empty actor_name.")
@@ -408,21 +409,21 @@ class ResearchStoreGovernanceMixin:
             else sorted(iid for iid, iss in issues.items() if iss.get("status") in ("OPEN", "REOPENED", "RESOLVED"))
         )
 
-        receipt_payload = json.dumps(
-            {
-                "project_id": project_id,
-                "actor_name": actor_name.strip(),
-                "decision_type": decision_type,
-                "artifact_hashes": sorted(set(artifact_hashes)),
-                "target_versions": target_versions,
-                "issue_scope": resolved_issue_scope,
-                "confirmation_channel": confirmation_channel,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
+        from .human_auth import verify_human_approval_receipt
+
+        verify_human_approval_receipt(
+            approval_receipt,
+            project_id=project_id,
+            target_versions=target_versions,
+            artifact_hashes=artifact_hashes,
+            issue_scope=resolved_issue_scope,
+            decision_type=decision_type,
+            actor_name=actor_name,
+            human_contribution_level=human_contribution_level,
         )
-        approval_receipt_sha256 = hashlib.sha256(receipt_payload.encode("utf-8")).hexdigest()
+        approval_receipt_sha256 = hashlib.sha256(
+            json.dumps({k: v for k, v in approval_receipt.items() if k != "signature_hex"}, sort_keys=True).encode("utf-8")
+        ).hexdigest()
 
         j = Judgment(
             id=make_id("JDG"),
@@ -439,9 +440,11 @@ class ResearchStoreGovernanceMixin:
             approval_receipt_sha256=approval_receipt_sha256,
             outcome="APPROVED",
             human_contribution_level=human_contribution_level,
-            confirmation_channel=confirmation_channel,
+            confirmation_channel="verified_human_receipt",
         )
-        saved = self.put_primitive("judgment", j.to_dict(), caller_channel="trusted_kernel")
+        payload = j.to_dict()
+        payload["approval_receipt"] = dict(approval_receipt)
+        saved = self.put_primitive("judgment", payload, caller_channel="verified_human_receipt")
         from .claim_trust import ClaimTransitionError
 
         for cid in selected_claim_ids:
@@ -472,6 +475,7 @@ class ResearchStoreGovernanceMixin:
         rationale: str = "",
         human_contribution_level: str = "H3",
         confirmation_channel: str = "cli_confirmed",
+        approval_receipt: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Convert a PENDING_HUMAN_APPROVAL proposal into a version-bound HUMAN_SIGNED judgment."""
         prop = self.get_primitive(project_id, "judgment", proposal_id)
@@ -497,4 +501,5 @@ class ResearchStoreGovernanceMixin:
                 else prop.get("human_contribution_level", "H3")
             ),
             confirmation_channel=confirmation_channel,
+            approval_receipt=approval_receipt,
         )

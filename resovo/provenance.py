@@ -59,6 +59,7 @@ def record_contribution_step(
     rationale: str = "",
     human_contribution_level: str = "N/A",
     confirmation_channel: str = "cli_confirmed",
+    approval_receipt: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Record a chronological human-or-AI research contribution step bound to real objects (RES-212)."""
     if contribution_kind not in CONTRIBUTION_KINDS:
@@ -117,7 +118,12 @@ def record_contribution_step(
         human_contribution_level=level,
         confirmation_channel=confirmation_channel,
     )
-    saved = store.put_primitive("judgment", j.to_dict())
+    payload = j.to_dict()
+    if contributor_type == "HUMAN_SIGNED":
+        if not isinstance(approval_receipt, dict):
+            raise PermissionError("Human contribution provenance requires an external approval receipt")
+        payload["approval_receipt"] = dict(approval_receipt)
+    saved = store.put_primitive("judgment", payload)
 
     created_links: List[str] = []
     for tid in targets:

@@ -435,6 +435,7 @@ class ResearchStore(ResearchStoreGovernanceMixin):
             if (
                 record.get("actor_type") == "HUMAN_SIGNED"
                 and record.get("outcome") != "PENDING_HUMAN_APPROVAL"
+                and not record.get("_human_receipt_verified")
             ):
                 raise PermissionError(
                     "Authority violation (RES-303): agent channel cannot commit HUMAN_SIGNED judgments directly. "
@@ -448,6 +449,34 @@ class ResearchStore(ResearchStoreGovernanceMixin):
             raise ValueError(f"Unknown primitive kind: {kind}")
         if not isinstance(record, dict) or not record.get("project_id"):
             raise ValueError(f"Primitive '{kind}' must be a dict containing 'project_id'.")
+        record = dict(record)
+        record.pop("_human_receipt_verified", None)
+        if (
+            kind == "judgment"
+            and record.get("actor_type") == "HUMAN_SIGNED"
+            and record.get("outcome") != "PENDING_HUMAN_APPROVAL"
+            and record.get("decision_type") != "constitution_amendment"
+        ):
+            from .human_auth import receipt_signing_bytes, verify_human_approval_receipt
+            import hashlib
+
+            receipt = record.get("approval_receipt")
+            if not isinstance(receipt, dict):
+                raise PermissionError("HUMAN_SIGNED judgment requires a verified human approval receipt")
+            info = verify_human_approval_receipt(
+                receipt,
+                project_id=record["project_id"],
+                target_versions=record.get("target_versions") or {},
+                artifact_hashes=record.get("artifact_hashes") or [],
+                issue_scope=record.get("issue_scope") or [],
+                decision_type=record.get("decision_type") or "",
+                actor_name=record.get("actor_name") or "",
+                human_contribution_level=record.get("human_contribution_level") or "",
+            )
+            record["approval_receipt_sha256"] = hashlib.sha256(receipt_signing_bytes(receipt)).hexdigest()
+            record["human_signer_id"] = info["signer_id"]
+            record["confirmation_channel"] = "verified_human_receipt"
+            record["_human_receipt_verified"] = True
         self._enforce_write_authority(kind, record, caller_channel)
         project_id = record["project_id"]
         pdir = self.project_dir(project_id)
@@ -483,6 +512,7 @@ class ResearchStore(ResearchStoreGovernanceMixin):
                         + "; ".join(verdict["reasons"])
                     )
                 validated["verification_authority"] = verdict["derived_authority"]
+            validated.pop("_human_receipt_verified", None)
             _append_jsonl(pdir / self.PRIMITIVE_FILES[kind], validated)
             self._index_record(kind, validated)
             self._append_event(

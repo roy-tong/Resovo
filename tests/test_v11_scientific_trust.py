@@ -1,5 +1,6 @@
 """Comprehensive V1.1 Scientific Trust, Negative Integrity & Adversarial Tests (RES-101..RES-118)."""
 from __future__ import annotations
+from tests.human_auth_kit import auto_human_signer, with_auto_signer
 
 import json
 import sys
@@ -285,38 +286,30 @@ class TestV11ScientificTrust(unittest.TestCase):
         self.assertEqual(g_before["release_state"], "HOLD")
 
         # 3. Direct Artifact ID signoff without SHA-256 must NOT satisfy gate
-        self.store.put_primitive(
-            "judgment",
-            Judgment(
-                id="JDG-ARTID-ONLY",
-                project_id="p",
-                actor_type="HUMAN_SIGNED",
-                actor_name="Roy.Tong",
-                decision_type="signoff",
-                summary="By ID only",
-                target_ids=[ms_art["id"]],
-                confirmation_channel="cli_confirmed",
-            ).to_dict(),
-        )
+        with auto_human_signer():
+                self.store.put_primitive(
+                "judgment",
+                Judgment(
+                    id="JDG-ARTID-ONLY",
+                    project_id="p",
+                    actor_type="HUMAN_SIGNED",
+                    actor_name="Roy.Tong",
+                    decision_type="signoff",
+                    summary="By ID only",
+                    target_ids=[ms_art["id"]],
+                    confirmation_channel="cli_confirmed",
+                ).to_dict(),
+            )
         g_artid = evaluate_gate(self.store, "p", scope="submission_ready")
         self.assertEqual(g_artid["release_state"], "HOLD")
         self.assertTrue(any("human_author_signoff" in b for b in g_artid["blockers"]))
 
-        # 4. Human approves proposal via CLI `resovo approve --confirm-human` => binds SHA-256 & claim version
-        rc = cli_main(
-            [
-                "--home",
-                str(self.store.home),
-                "approve",
-                "--project",
-                "p",
-                "--proposal-id",
-                prop["id"],
-                "--by",
-                "Roy.Tong",
-                "--confirm-human",
-            ]
-        )
+        # 4. Human approves with an external receipt (test signer supplies controller fixture)
+        with auto_human_signer():
+            rc = cli_main([
+                "--home", str(self.store.home), "approve", "--project", "p",
+                "--proposal-id", prop["id"], "--by", "Roy.Tong", "--confirm-human",
+            ])
         self.assertEqual(rc, 0)
         g_signed = evaluate_gate(self.store, "p", scope="submission_ready")
         self.assertEqual(g_signed["release_state"], "SUBMISSION_READY")
@@ -331,20 +324,11 @@ class TestV11ScientificTrust(unittest.TestCase):
         self.assertTrue(any("human_author_signoff" in b for b in g_after_edit["blockers"]))
 
         # 6. Re-sign via CLI `resovo signoff --confirm-human`, then edit CLM-1 version => signoff expires!
-        rc2 = cli_main(
-            [
-                "--home",
-                str(self.store.home),
-                "signoff",
-                "--project",
-                "p",
-                "--by",
-                "Roy.Tong",
-                "--summary",
-                "Signed v2",
-                "--confirm-human",
-            ]
-        )
+        with auto_human_signer():
+            rc2 = cli_main([
+                "--home", str(self.store.home), "signoff", "--project", "p",
+                "--by", "Roy.Tong", "--summary", "Signed v2", "--confirm-human",
+            ])
         self.assertEqual(rc2, 0)
         self.assertEqual(evaluate_gate(self.store, "p", scope="submission_ready")["verdict"], "PASS")
 
@@ -418,6 +402,7 @@ class TestV11ScientificTrust(unittest.TestCase):
         self.assertTrue(any(r["rel_path"] == "appendix.md" for r in sync4["newly_registered"]))
 
     # --- RES-108 & RES-112: Exploratory Isolation, STOP Regression Fix & Venue Policy ---
+    @with_auto_signer
     def test_exploratory_isolation_and_venue_policy_gate(self) -> None:
         ms = self.ws / "manuscript.md"
         ms.write_text("# Paper\nNo disclosure yet.\n", encoding="utf-8")
@@ -561,6 +546,7 @@ class TestV11ScientificTrust(unittest.TestCase):
         self.assertIn("binary_stream.pdf", overclaim_chk["detail"])
 
     # --- RES-115 & RES-117: Bundled Skill Verification & Bench Metric Separation ---
+    @with_auto_signer
     def test_skill_bundle_install_and_bench_metric_separation(self) -> None:
         info = verify_skill_bundle()
         self.assertTrue(info["valid"])
@@ -578,6 +564,7 @@ class TestV11ScientificTrust(unittest.TestCase):
         self.assertEqual(bench["critical_false_acceptances"], 0)
         self.assertEqual(bench["critical_false_acceptance_rate"], 0.0)
 
+    @with_auto_signer
     def test_60_task_benchmark_and_six_arm_study_pipeline(self) -> None:
         b60 = run_full_60_task_benchmark()
         self.assertEqual(b60["cases_total"], 60)

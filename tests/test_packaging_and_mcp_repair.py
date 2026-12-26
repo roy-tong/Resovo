@@ -251,8 +251,14 @@ class ResovoMcpValidationTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def _call(self, tool, args):
-        return handle_rpc(self.store, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                       "params": {"name": tool, "arguments": args}})["result"]
+        response = handle_rpc(self.store, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                           "params": {"name": tool, "arguments": args}})
+        if "error" in response:
+            err = response["error"]
+            body = dict(err.get("data") or {}, message=err.get("message") or "InvalidParameter")
+            return {"isError": True, "protocol_code": err.get("code"),
+                    "content": [{"type": "text", "text": json.dumps(body, ensure_ascii=False)}]}
+        return response["result"]
 
     def _body(self, res):
         return json.loads(res["content"][0]["text"])
@@ -260,6 +266,7 @@ class ResovoMcpValidationTest(unittest.TestCase):
     def test_episode_branch_required_and_types_and_enums(self):
         r = self._call("resovo_episode", {})
         self.assertTrue(r["isError"])
+        self.assertEqual(-32602, r["protocol_code"])
         body = self._body(r)
         self.assertEqual("InvalidParameter", body["error"])
         self.assertEqual("arguments.project_id", body["field"])
