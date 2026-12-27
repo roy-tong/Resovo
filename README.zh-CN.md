@@ -1,57 +1,56 @@
-# resovo.
+# Resovo
 
-**由 AI 智能体驱动的个人科研实验室。**
+**把商业实证用研、长周期科研论证与深度报告 Deck，锁在同一套防漂移证据账本上。**
 
+[![OVO Lab](https://img.shields.io/badge/OVO%20Lab-Research%20Engine-0c0e0d)](https://roy-tong.github.io/ovo/resovo/)
 [![X @elliwoodtong](https://img.shields.io/badge/X-@elliwoodtong-black)](https://x.com/elliwoodtong)
 [![OVO Discord](https://img.shields.io/badge/Discord-OVO%20Lab-5865F2)](https://discord.gg/UqrM8MCXb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **当前状态：** `v1.3.3`（OVO Lab 创始人自用主力工具 · 记忆有效性校验、统一权限边界、因果输出回执与严谨六臂统计）。当前可在公开仓库独立复核的验证为：Linux (Python 3.9/3.12)、macOS、Windows 全平台 CI（71 项单元与负向对抗测试 PASS）、L1 60 项内核契约集（`60/60 PASS`，关键错误放行率 `0.0`），以及脱敏可复算的 L2 试点 Study Bundle（[`docs/studies/`](docs/studies/v12-dual-model-pilot-20261217/README.md)，可直接运行 `resovo bench --study docs/studies/v12-dual-model-pilot-20261217/study-scores.json` 复算）；更大样本的多盲评者 L2/L3 长期实证仍在推进。Resovo 闸门通过不替代同行评审。
+<p><a href="README.md">English</a> · <a href="https://roy-tong.github.io/ovo/resovo/">Resovo 产品页</a> · <a href="https://roy-tong.github.io/academic/">OVO Lab 学术研究门户</a></p>
+
+> **OVO Lab 产品线整合说明（2026-12）：** Resovo（现行内核 `v1.3.6`，正推进 `v2.0` 原生单二进制统一架构）现已成为 OVO Lab 唯一的实证研究与知识工作台——整体并入原 **[Askovo](https://github.com/roy-tong/Askovo)**（24 源一手评论采集、七节点商业痛点主链、需求验证实验与 IPD 产品组合分析）及原 **[Folovo](https://github.com/roy-tong/Folovo)** 研究交付线（多源行业信号追踪、证据简报、长文润色与静态 HTML Deck 编译）。
 
 ---
 
 ## 为什么做 Resovo？
 
-基础模型已经能读论文、推公式、写实验代码、生成初稿。但单靠更强的推理能力，仍无法为长期开展研究的独立研究者保证四件事：
+基础大模型已经能在几分钟内总结市场、推导公式、写实验脚本、生成四十页报告。但单靠通用推理，仍然无法为有真金白银代价的产品决策与长周期学术论文保证三件事：
 
-- **研究价值与原创性（Worthiness & Originality）**：这个想法到底值不值得投入半年，还是仅仅给已有理论换了名字；
-- **真实科研进步（Progress）**：第 7 版论文到底是解决了第 6 版的实质科学缺陷，还是只改了措辞；
-- **依赖级联失效（Dependency Invalidation）**：改了一个上游假设或数据脚本后，下游哪些定理、复算回执和已关审稿问题已经过期；
-- **科研诚信与责任（Integrity）**：正文里的主张与 AI 披露声明，是否和真实运行回执、人类科学判断逐项一致。
-
-Resovo 采用 **极薄确定性内核（Python 3.9+ 零外部依赖，本地 JSONL/YAML + 可重建 SQLite） + 宿主原生 Agentic Skills**，让你继续使用 Codex、Claude Code、Antigravity 或任何未来更强的宿主 Agent，同时把科研状态、实跑回执与验证规则长期沉淀在自己手里。
+- **一手真实需求与反例保留（商业用研模式 · 合并自 Askovo）**：分清「用户嘴上许愿」和「真实付费与流失行为」，拒绝拿合成用户充当需求证据，并向 **[Adovo](https://github.com/roy-tong/Adovo)** 输出哈希锁定的唯一买手痛点正本；
+- **科研价值、真实进步与级联失效（学术科研模式 · Resovo Core）**：判断新版本到底解决了实质科学缺陷还是只改了措辞；当上游假设或数据脚本发生改动时，自动将受影响的下游定理、未投广告卖点或文稿章节标记为过期重审；
+- **有来源的报告与静态 HTML Deck（编译交付模式 · 合并自 Folovo 研究侧）**：外部证据不足时自动停在补证阶段，逐项核对原文数字与平台规范后再输出商业决策简报、深度长文或静态 HTML 演示稿。
 
 ## 核心架构
 
-- **7 个类型化原子原语**：`Constitution`、`Artifact`、`Claim`、`Evidence`、`Link`、`Issue`、`Judgment`（另配 `ResearchEpisode` 及 OVO 族级 `ovo.capability-usage/1`、`resovo.cost-event/1`）。
-- **4 项确定性内核服务**：版本状态与被动扫盘（`resovo sync`）、类型化依赖失效传播、L2 实跑回执（`resovo receipt run`）、L1–L4 分级交付闸门（`draft / research_accepted / review_ready / submission_ready`）。
-- **4 种自然语言研究意图**（`skills/resovo/`）：`Discover`、`Advance`、`Challenge`、`Deliver`，内置闭卷 `author-defense` 协议。
-- **发现、进步、组合与科研经济学**：8 维科研机会筛选、7 层原创性证据档案、宪章偏移检测与 5 维非补偿科学进步报告、参考文献自动抽取与原文核验账本、跨论文重复/数据泄漏检测、科研成本与价值双账本，以及内置回归评测（`resovo bench`）。
-- **11 工具 MCP 服务**：`resovo-mcp`（stdio JSON-RPC 2.0，零外部依赖）。
-- **OVO 家族协同**：导出 10 项 `Research Integrity Bundle` 与带成立条件和边界约束的 `resovo.scientific-fact-pack/1` 供 Folovo 消费。
+- **7 类确定性原语 + 七节点商业主链**：`Constitution`、`Artifact`、`Claim`、`Evidence`、`Link`、`Issue`、`Judgment` 原语，兼容 `场景 → 用户 → 痛点 → 需求 → 功能 → 产品 → 商业` 七节点主链。
+- **统一多源采集与持续监控**：整合 24 个社区/评论采集源、AIHOT / AI News Radar / 中英文 RSS / arXiv / Hacker News 信号流与学术文献解析。
+- **4 项确定性内核服务**：版本状态与被动扫盘（`resovo sync`）、类型化依赖失效传播、L2 实跑回执（`resovo receipt run`）、L1–L4 分级交付门禁（`draft / research_accepted / review_ready / submission_ready`）。
+- **宿主原生 CLI 与 MCP 服务（`resovo-mcp`）**：配合 Codex、Claude Code、Antigravity 等宿主开箱运行；原生兼容层继续支持 `askovo` 与 `folovo` 历史命令行别名。
+- **三核协同接口**：向上游/下游导出唯一买手痛点正本与 `resovo.scientific-fact-pack/1` 供 **Adovo** 消费，导出执行与核验证据包交 **[Verovo](https://github.com/roy-tong/Verovo)** 独立复核。
 
 ## 快速上手
 
 ```bash
 pip install -e .
 
-# 原地接管已有科研目录（不移动、不改动原文件）
+# 原地接管已有研究或论文目录（不移动、不篡改原文件）
 export RESOVO_HOME=./resovo-home
-resovo import ./my-paper-repo --project paper-1 --title "My Paper" \
+resovo import ./my-research-repo --project study-1 --title "Demand & Paper Study" \
   --manuscript manuscript.md --archive-dir archives
 
 # 包装执行真实脚本并记录 L2 运行回执
-resovo receipt run --project paper-1 -- python3 verify.py
+resovo receipt run --project study-1 -- python3 verify.py
 
-# 被动检测磁盘变更并触发依赖失效传播
-resovo sync --project paper-1
+# 被动检测磁盘变更并沿依赖边传播失效标记
+resovo sync --project study-1
 
-# 运行 L1–L4 分级交付闸门
-resovo gate --project paper-1 --scope submission_ready
+# 运行 L1–L4 分级交付门禁
+resovo gate --project study-1 --scope submission_ready
 
-# 导出 10 项科研诚信证据包或 Folovo 科学事实包
-resovo export --project paper-1 --format bundle
-resovo export --project paper-1 --format fact-pack
+# 导出 10 项科研诚信证据包或科学事实包
+resovo export --project study-1 --format bundle
+resovo export --project study-1 --format fact-pack
 ```
 
 ## 运行测试
@@ -62,6 +61,6 @@ python3 -m unittest discover -s tests -v
 
 ## 证据边界
 
-- `resovo gate` 只验证已登记本地账本在 L1–L4 维度上的一致性，不替代外部人类同行评审。
-- `RunReceipt` 只证明在声明采集边界内命令实际执行过，不单独证明现实世界外部有效性。
-- 接入前缺失的历史记录一律标为 `UNCAPTURED_LEGACY`，未完成独立核验前阻止宣称完整溯源。
+- `resovo gate` 只校验本地采集边界内已登记账本的一致性，不替代外部人类专家拍板或同行评审。
+- 模拟受访者绝不充当需求证据，便利样本不外推为市场规模。
+- `RunReceipt` 仅证明声明边界内命令实际执行过；接入前缺失的历史记录保持 `UNCAPTURED_LEGACY`。

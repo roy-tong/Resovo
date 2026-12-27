@@ -1,36 +1,16 @@
-# Resovo
+# Resovo — OVO Lab Unified Empirical & Scientific Research Engine
 
-> OVO Lab personal research lab powered by AI agents (`v1.3.1`).
-> Host-First, Local-First thin deterministic research kernel + wheel-bundled Agentic Research Skills.
+> Empirical market truth, deterministic scientific continuity, and sourced deliverables on one research ledger.
 
-## Entrypoints
-- CLI: `resovo` (`resovo.cli:main`) — `init`, `import`, `status`, `inbox`, `rebuild`, `record`, `signoff`, `approve`, `checkpoint`, `provenance`, `receipt`, `sync`, `diff`, `gate`, `export`, `episode`, `discover`, `progress`, `align`, `references`, `portfolio`, `economics`, `memory`, `skill`, `bench`
-- MCP: `resovo-mcp` (`resovo.mcp:main`) — 11 stdio JSON-RPC 2.0 tools (unified proposal-vs-verification write authority shared with CLI/API; supports `PENDING_HUMAN_APPROVAL` proposals, Episode enforcement, and sync-first memory/handoff)
-- Skill: `skills/resovo/SKILL.md` (bundled in wheel; installable via `resovo skill install --target <dir>`) — `Discover`, `Hypothesis Search`, `Scientific Synthesis`, `VOI Decision`, `Decision Calibration`, `Advance`, `Challenge` (6-attack Novelty Adversary), `Deliver`, and 3-axis `author-defense` & provenance protocol
-
-## Schemas
-- `resovo.constitution/1`
-- `resovo.artifact/1`
-- `resovo.claim/1`
-- `resovo.evidence/1`
-- `resovo.link/1`
-- `resovo.issue/1`
-- `resovo.judgment/1`
-- `resovo.episode/1`
-- `resovo.checkpoint/1`
-- `resovo.contribution-ledger/1`
-- `resovo.gate-report/1`
-- `resovo.research-memory/1`
-- `resovo.session-handoff/1`
-- `resovo.bench60-report/1`
-- `resovo.six-arm-study/1`
-- `resovo.scientific-fact-pack/1`
-- `ovo.capability-usage/1` (shared OVO Lab telemetry)
-- `resovo.cost-event/1`
-
-## Core Docs
-- `README.md`
-- `AGENTS.md`
-- `docs/PRODUCT_CHARTER_V3.md`
-- `docs/ARCHITECTURE_LAYERS.md`
-- `docs/EVALUATION_PROTOCOL.md`
+- Product: Resovo (`v1.3.6` kernel, advancing to `v2.0` unified native Rust `ovo resovo` runtime; consolidates Askovo market/user research & Folovo signal briefs/HTML decks)
+- Family: OVO Lab (AI-Native Professional Services)
+- Modes:
+  1. **Market & User Research Mode** (consolidated from Askovo): 24 primary community/review connectors, seven-node commercial reasoning chain (`scene → user → pain → need → feature → product → business`), canonical `product-reasoning.json` pain graph for Adovo, demand-validation experiment contracts, dynamic market watches, and IPD portfolio decisions.
+  2. **Scientific Continuity Mode** (Resovo Core): 7 typed deterministic primitives (`Constitution`, `Artifact`, `Claim`, `Evidence`, `Link`, `Issue`, `Judgment`), passive disk sync & cascade dependency invalidation (`resovo sync`), 6-attack novelty adversary (`Challenge`), L2 execution receipts (`resovo receipt run`), and L1–L4 submission gates.
+  3. **Signal Briefs & Deck Publishing Mode** (consolidated from Folovo research workflows): Multi-source sweeps (AIHOT, AI News Radar, RSS/RSSHub, arXiv, Hacker News), number-checked platform essays/polishing, and static HTML/Office deck compilation.
+- Entrypoints:
+  - CLI: `resovo` (plus `askovo` and `folovo` compatibility aliases in native launcher `ovo`)
+  - MCP: `resovo-mcp` (11 stdio JSON-RPC 2.0 tools; human approval enforced via CLI, MCP cannot self-approve final gates)
+  - Skill: `skills/resovo/SKILL.md`
+- Website: https://roy-tong.github.io/ovo/resovo/en.html | GitHub: https://github.com/roy-tong/Resovo
+- Social: X https://x.com/elliwoodtong | Discord https://discord.gg/UqrM8MCXb
