@@ -3,9 +3,15 @@ name: resovo
 description: Host-native AI Research Agent skill for Resovo (OVO Lab). Use when the user wants to discover worthy research questions, search competing causal hypotheses, synthesize mechanisms across projects, check scientific novelty, allocate and calibrate research time by Value of Information (VOI), advance an ongoing paper without drifting from its constitution, run adversarial scientific review/replays, conduct an Author Defense, or prepare verified submission deliverables and Integrity Bundles.
 ---
 
-# Resovo — Host-Native Agentic Research Loop (`v1.3.0`)
+# Resovo — Empirical Research, 7-Node Commercial Spine & Knowledge Publication Workbench (Pure-Rust Core)
 
-Resovo is a **personal research lab powered by AI agents**. You (the Host Agent) supply intelligence and execution; Resovo's thin kernel (`resovo` CLI / `resovo-mcp`) supplies versioned scientific state, immutable Scientific Checkpoints, typed dependency invalidation, L2 execution receipts, Boundary-Aware Personal Research Memory, and L1–L4 paper-scoped dependency-closure release gates.
+Resovo is OVO Lab's unified empirical research & knowledge mainline (**3+1 Architecture**: uniting the 7-primitive deterministic **Research Kernel**, former **`Askovo`** 24-source buyer research & canonical `04-findings/product-reasoning.json` 7-node commercial pain spine, and former **`Folovo`** evidence-backed editorial state machine + native HTML / PDF / DOCX / PPTX / `ovo.deck-review/1` Deck compiler), running natively on `ovo resovo` / `resovo` (and compat aliases `askovo`, `folovo`) and `resovo-mcp` (zero Python runtime).
+
+## Primary AI-Native Strategy & Research DAG Loop (`resovo-mcp` / `ovo resovo`)
+
+1. **Situational Strategy Retrieval:** Reformulate the research/buyer/editorial goal, active assumptions, and methodological exclusions into `structured_intent` or 3–6 `expanded_queries` (**`ovo_strategy_search`** with `product: "resovo"` / `ovo_session_open` / `ovo_experience_catalog`).
+2. **Verify, Commit & Execute Typed DAG (`ovo_session_check` → `ovo_session_commit` → `ovo_session_execute`):** Persist typed research primitives, 7-node buyer study workspaces, and version-bound editorial/Deck projects via `ovo_resovo_workspace_op` (`init`, `upsert_claim` auto-propagating `STALE_UPSTREAM` & clearing stale signoffs, `episode_budget`, `save_checkpoint`, Ed25519 L1–L4 `release_gate`, `study_init` / `add_signal` / `add_evidence` / `save_chain` / `deliver_formal`, `editorial_start` / `editorial_approve` / `polish_parity` / `review_deck`, and `export_proof`), plus `ovo resovo export-pdf|export-docx|export-pptx|export-deck|review-deck`.
+3. **Dynamic Re-planning & Lesson Ingestion (`ovo_session_observe` / `ovo_experience_ingest`):** Whenever an upstream theorem fails or a failure boundary reopens, call `ovo_session_observe` to revise only invalidated nodes while keeping independent verified results intact. Ingest research lessons in natural language via `ovo_experience_ingest`.
 
 **Never turn Resovo into a clerical form-filling chore for the user.** The user speaks in research goals; *you* run the CLI/MCP primitives behind the scenes and interrupt the user only for genuine scientific judgments, constitution amendments, or final accountability signoffs.
 
@@ -48,3 +54,12 @@ For independent human verification and authorship accountability (invoked inside
    - Human derivation verifications and final signoffs must match current claim versions and manuscript SHA-256 hashes; edited theorems automatically invalidate stale human verifications.
 7. **Close Every Episode & Calibrate VOI**:
    - Run `resovo sync`, create a checkpoint when real scientific progress lands, record post-hoc VOI calibration when a major prioritized action concludes, finish/pause the episode with an explicit stop reason, and surface only high-VOI human decisions via `resovo inbox`.
+
+
+## AI-Native Strategy & Execution Loop (v4 Rust Core)
+
+When coordinating multi-session research plans via `ovo` CLI or MCP (`resovo-mcp` / `ovo mcp`):
+
+1. **Host Semantic Reformulation:** Translate the research problem, assumptions, and explicit prohibitions into `facts`, `expanded_queries` (3–6 symptom/method queries), and authoritative `exclusions` before calling `ovo_session_open` (or inspecting `ovo_experience_catalog`).
+2. **Bound Plans & Dependency Provenance:** Validate proposals via `ovo_session_check` → `ovo_session_commit`, attaching `strategy_ids` and `depends_on` on every node so assumption or constraint revisions propagate deterministically alongside `ovo_resovo_propagate` (`STALE_UPSTREAM` + stale signoff clearing).
+3. **Observe & Selective Re-plan:** On assumption change, failure boundary discovery, or signoff revocation, invoke `ovo_session_observe` and re-plan only the invalidated nodes while keeping verified independent claims intact.
