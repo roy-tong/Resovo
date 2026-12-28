@@ -37,5 +37,6 @@ resovo = "resovo"
 "resovo._skills.references" = "skills/resovo/references"
 
 [tool.setuptools.package-data]
+resovo = ["assets/*.html", "assets/static/*"]
 "resovo._skills" = ["*.md"]
 "resovo._skills.references" = ["*.md"]

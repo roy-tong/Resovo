@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Resovo /audit · 零登录实证与科研证据体检台</title>
+  <link rel="stylesheet" href="/static/resovo-ui.css">
+  <script defer src="/static/audit.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <strong>Resovo · 零登录证据体检台 (/audit)</strong>
+      <span>服务端确定性毫秒出分 + 2.6s 异步评审竞速 + 体检前置合著者/立项外联</span>
+    </div>
+    <nav class="nav-links" aria-label="Resovo 工作台导航">
+      <a class="nav-link active" href="/audit" aria-current="page">证据体检 (/audit)</a>
+      <a class="nav-link" href="/studies/new">研究排期沙盘 (/studies/new)</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div class="kicker">RESOVO · ZERO-LOGIN EVIDENCE AUDIT · STRICT CSP (script-src 'self')</div>
+      <h1>拍板立项、投稿论文或交接痛点正本之前，先查清证据链。</h1>
+      <p>无需登录、零外部修改。一键试跑 5 个典型研究与汇报陷阱案例，或直接扫描本机 <code>ResearchStore</code> 项目 / 任意草稿文本：确定性内核先在服务端毫秒出分并终端逐行回放（自动展开 <code>BAD</code> 阻塞项），同时并发拉取慢速深度评审（2.6s 超时自动降级，绝不阻塞）。</p>
+    </div>
+
+    <section class="card" aria-labelledby="presetHead">
+      <h2 id="presetHead">1. 一键试跑 5 个典型陷阱样例，或扫描本地项目 / 草稿</h2>
+      <div id="presetStrip" class="preset-strip" role="group" aria-label="内置证据体检样例"></div>
+
+      <form id="draftAuditForm" class="field">
+        <div class="form-row field">
+          <select id="projectSelect" aria-label="选择本机 Resovo 项目">
+            <option value="">（或直接扫描下方粘贴文本）</option>
+          </select>
+          <input id="studyName" type="text" class="grow" placeholder="研究 / 论文 / Deck 名称（可选）">
+          <select id="studyMode" aria-label="研究模式">
+            <option value="science">科研模式 (science)</option>
+            <option value="market">商业用研 (market)</option>
+            <option value="editorial">简报与 Deck (editorial)</option>
+          </select>
+          <button type="submit" class="btn btn-primary">立即确定性体检</button>
+        </div>
+        <textarea id="draftText" placeholder="粘贴论文摘要、用研结论、Deck 指标文案或 product-reasoning.json 片段（若上方选择了本机项目，将直接扫描项目账本）"></textarea>
+      </form>
+    </section>
+
+    <section id="resultSection" class="hidden" aria-live="polite">
+      <div id="launchBanner" class="alert alert-bad">
+        <div id="launchBannerText">正在评估...</div>
+        <a id="toSandboxLink" class="btn btn-dark" href="/studies/new">带着门禁分进入研究排期沙盘 →</a>
+      </div>
+
+      <div id="kpiGrid" class="kpi-grid"></div>
+
+      <div class="terminal" aria-label="确定性证据门禁逐行回放">
+        <div class="terminal-head">
+          <span id="termMeta">$ resovo audit --deterministic</span>
+          <button type="button" id="skipReplayBtn" class="btn btn-pill">立即展开全部</button>
+        </div>
+        <div id="terminalRows"></div>
+      </div>
+
+      <section class="deep-review-card" aria-labelledby="deepHead">
+        <div class="deep-head">
+          <div>
+            <strong id="deepHead">并发异步深度评审（2.6s 竞速上限 · 绝不阻塞确定性门禁）</strong>
+            <span id="deepReviewPill" class="pill pill-neutral">等待运行</span>
+          </div>
+          <button type="button" id="retryDeepBtn" class="btn btn-pill">重新竞速评审</button>
+        </div>
+        <div id="deepReviewBody" class="muted">等待触发体检...</div>
+      </section>
+
+      <section class="card" aria-labelledby="outreachHead">
+        <h2 id="outreachHead">2. 体检前置合著者 / 评审外联模板编辑器（Draft-Only）</h2>
+        <p class="card-lead">自动把上方实测得分、标红证据缺口与补证动作注入外联或合著者备忘录草稿。支持变量 <code>{{study}}</code>、<code>{{recipient}}</code>、<code>{{score}}</code>、<code>{{bad_count}}</code>、<code>{{top_issue}}</code>、<code>{{top_fix}}</code>、<code>{{findings_bullets}}</code>、<code>{{audit_url}}</code>。</p>
+        <div class="form-row field">
+          <select id="tplSelect" aria-label="选择外联模板"></select>
+          <input id="recipientName" type="text" value="合著者 / 评审团队" placeholder="对方称呼">
+          <input id="senderName" type="text" value="Roy · OVO Lab" placeholder="发件人署名">
+          <input id="auditShareUrl" type="text" class="grow" value="https://roy-tong.github.io/ovo/resovo-check/" placeholder="体检页链接">
+        </div>
+        <div class="two-col-even">
+          <div>
+            <div class="field">
+              <div class="field-head"><label for="tplSubject">可编辑标题模板</label></div>
+              <input id="tplSubject" type="text" class="full-w">
+            </div>
+            <div class="field">
+              <div class="field-head"><label for="tplBody">可编辑正文模板</label></div>
+              <textarea id="tplBody"></textarea>
+            </div>
+            <div class="form-row">
+              <button type="button" id="copyOutreachBtn" class="btn btn-danger">复制完整草稿</button>
+              <span id="copyHint" class="muted"></span>
+            </div>
+          </div>
+          <div>
+            <div class="field">
+              <div class="field-head">
+                <label>实时渲染预览（Draft-Only · 防越界断言护栏）</label>
+                <span id="outreachGuardPill" class="pill pill-ok">DRAFT ONLY</span>
+              </div>
+              <div id="outreachSubjectPreview" class="preview-box"></div>
+            </div>
+            <div id="outreachBodyPreview" class="preview-box"></div>
+            <div id="outreachWarnings" class="muted"></div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

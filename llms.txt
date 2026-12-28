@@ -9,7 +9,8 @@
   2. **Scientific Continuity Mode** (Resovo Core): 7 typed deterministic primitives (`Constitution`, `Artifact`, `Claim`, `Evidence`, `Link`, `Issue`, `Judgment`), passive disk sync & cascade dependency invalidation (`resovo sync`), 6-attack novelty adversary (`Challenge`), L2 execution receipts (`resovo receipt run`), and L1–L4 submission gates.
   3. **Signal Briefs & Deck Publishing Mode** (consolidated from Folovo research workflows): Multi-source sweeps (AIHOT, AI News Radar, RSS/RSSHub, arXiv, Hacker News), number-checked platform essays/polishing, and static HTML/Office deck compilation.
 - Entrypoints:
-  - CLI: `resovo` (plus `askovo` and `folovo` compatibility aliases in native launcher `ovo`)
+  - CLI: `resovo <audit|plan|market|science|publish|ledger|gate|serve|status|init|import>` (`--help-all` for flat kernel commands; `askovo` and `folovo` compatibility aliases in native launcher `ovo`)
+  - Web Console: `resovo serve` (strict-CSP `:8797`: `/audit` zero-login readiness checkup & `/studies/new` Hamilton quota sandbox)
   - MCP: `resovo-mcp` (11 stdio JSON-RPC 2.0 tools; human approval enforced via CLI, MCP cannot self-approve final gates)
   - Skill: `skills/resovo/SKILL.md`
 - Website: https://roy-tong.github.io/ovo/resovo/en.html | GitHub: https://github.com/roy-tong/Resovo

@@ -25,6 +25,7 @@ from . import __version__
 from .bench import evaluate_six_arm_study, run_builtin_regression_bench
 from .benchmark_suite import run_full_60_task_benchmark
 from .checkpoints import create_checkpoint, list_checkpoints
+from .decision_impact import ingest_period_change
 from .discovery import (
     build_novelty_dossier,
     record_go_no_go,
@@ -48,10 +49,12 @@ from .memory import (
 from .portfolio import portfolio_overview
 from .progress import build_progress_report, check_alignment
 from .provenance import build_contribution_provenance_report, record_contribution_step
+from .readiness_audit import compose_research_outreach, run_readiness_audit
 from .receipt import run_receipt
 from .schemas import Claim, Evidence, Issue, Judgment, Link, make_id
 from .skill_assets import install_skill, locate_skill_root, verify_skill_bundle
 from .store import ResearchStore
+from .study_pacing import build_study_pacing_plan
 from .sync import diff_files_and_state, register_artifact, sync_workspace
 
 
@@ -216,8 +219,13 @@ from .cli_parser import build_parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from .cli_grammar import preprocess_cli_argv
+
+    early_rc, normalized_argv = preprocess_cli_argv(argv)
+    if early_rc is not None:
+        return early_rc
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(normalized_argv)
     store = ResearchStore(args.home)
 
     try:
@@ -271,6 +279,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                 schema_version=args.schema_version,
                 out_dir=out_dir,
             ))
+            return 0
+
+        if args.command == "impact":
+            document = json.loads(Path(args.input).read_text(encoding="utf-8"))
+            result = ingest_period_change(store, args.project, document, episode_id=args.episode or None)
+            if args.output:
+                Path(args.output).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            _print(result)
             return 0
 
         if args.command == "record":
@@ -702,6 +718,52 @@ def main(argv: Optional[List[str]] = None) -> int:
             res = run_full_60_task_benchmark() if args.suite == "full" else run_builtin_regression_bench()
             _print(res)
             return 0 if res["verdict"] == "PASS" else 1
+
+        if args.command == "audit":
+            raw_text = Path(args.file).read_text(encoding="utf-8", errors="replace") if args.file else None
+            preset = args.preset or (None if (args.project or raw_text is not None) else "market-synthetic-trap")
+            report = run_readiness_audit(
+                store,
+                preset_id=preset,
+                project_id=args.project,
+                text=raw_text,
+                study_name=Path(args.file).name if args.file else None,
+            )
+            if args.outreach_template:
+                report["outreach_draft"] = compose_research_outreach(report, template_id=args.outreach_template)
+            _print(report)
+            return 0 if not report["pre_decision_warning"] else 1
+
+        if args.command == "study-plan":
+            secondaries = (
+                [{"track": args.secondary_track, "share_pct": args.secondary_share}]
+                if args.secondary_track and args.secondary_share > 0
+                else []
+            )
+            plan = build_study_pacing_plan(
+                total_quota=args.total_quota,
+                days=args.days,
+                shape=args.shape,
+                unit_kind=args.unit_kind,
+                secondary_tracks=secondaries,
+                min_track_quota=args.min_track_quota,
+                readiness_score=args.readiness_score,
+            )
+            _print(plan)
+            return 0 if plan["verdict"] != "BLOCKED" else 1
+
+        if args.command == "serve":
+            from .web_console import create_server
+
+            server, _app = create_server(host=args.host, port=args.port, home=args.home)
+            print("Resovo strict-CSP workbench running at http://%s:%d/audit (and /studies/new)" % (args.host, args.port))
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.server_close()
+            return 0
 
     except Exception as exc:
         _print({"error": type(exc).__name__, "message": str(exc)})
