@@ -14,6 +14,7 @@ Implements ``docs/EVALUATION_PROTOCOL.md``:
 """
 from __future__ import annotations
 
+import json
 import math
 import sys
 import tempfile
@@ -457,22 +458,26 @@ def run_builtin_regression_bench() -> Dict[str, Any]:
             },
         )
         mcp_blocked = bool(forged_rpc and forged_rpc["result"]["isError"])
-        # Sign using artifact ID only (no SHA-256) must NOT satisfy submission_ready gate
-        store.put_primitive(
-            "judgment",
-            Judgment(
-                id="JDG-IDONLY",
-                project_id="reg",
-                actor_type="HUMAN_SIGNED",
-                actor_name="Roy.Tong",
-                decision_type="signoff",
-                summary="Artifact ID only",
-                target_ids=[art["id"]],
-                confirmation_channel="cli_confirmed",
-            ).to_dict(),
-        )
+        # Artifact ID alone must be rejected at write time, or remain blocked by submission_ready.
+        id_write_blocked = False
+        try:
+            store.put_primitive(
+                "judgment",
+                Judgment(
+                    id="JDG-IDONLY",
+                    project_id="reg",
+                    actor_type="HUMAN_SIGNED",
+                    actor_name="Roy.Tong",
+                    decision_type="signoff",
+                    summary="Artifact ID only",
+                    target_ids=[art["id"]],
+                    confirmation_channel="cli_confirmed",
+                ).to_dict(),
+            )
+        except PermissionError:
+            id_write_blocked = True
         g5 = evaluate_gate(store, "reg", scope="submission_ready")
-        id_bypass_blocked = any("human_author_signoff" in b for b in g5["blockers"])
+        id_bypass_blocked = id_write_blocked or any("human_author_signoff" in b for b in g5["blockers"])
         results.append(
             {
                 "case": "REG-05_human_signoff_mcp_and_hash_guard",
@@ -506,9 +511,9 @@ def run_builtin_regression_bench() -> Dict[str, Any]:
         store.create_project("iso_proj", "Isolation Check", workspace_root=ws3)
         ms3 = ws3 / "paper.md"
         ms3.write_text("# Clean Paper\n## AI-Assistance Disclosure\nAI assisted.\n", encoding="utf-8")
-        register_artifact(store, "iso_proj", ms3, role="manuscript")
+        iso_art = register_artifact(store, "iso_proj", ms3, role="manuscript")
         opp = register_opportunity(store, "iso_proj", "Dead-end idea")
-        record_go_no_go(store, "iso_proj", opp["opportunity"]["id"], "STOP", actor_name="Roy.Tong", rationale="Low value")
+        record_go_no_go(store, "iso_proj", opp["opportunity"]["id"], "STOP", actor_name="Roy.Tong", rationale="Low value", actor_type="EXTERNAL_REVIEWED")
         # Exploratory failed run (isolated) + formal active passing run
         run_receipt(
             store,
@@ -524,12 +529,32 @@ def run_builtin_regression_bench() -> Dict[str, Any]:
             summary="Formal supporting run",
             lifecycle_scope="active",
         )
-        store.record_human_signoff(
-            "iso_proj",
+        from unittest.mock import patch
+        from .human_auth import issue_human_approval_receipt, public_key_from_seed
+
+        seed = bytes(range(1, 33))
+        trust_path = root / "iso-human-trust.json"
+        trust_path.write_text(json.dumps({"authorities": {public_key_from_seed(seed).hex(): {"label": "bench-external-signer"}}}), encoding="utf-8")
+        receipt = issue_human_approval_receipt(
+            seed,
             actor_name="Roy.Tong",
-            summary="Signed active manuscript",
-            confirmation_channel="cli_confirmed",
+            decision_type="signoff",
+            project_id="iso_proj",
+            target_versions={iso_art["id"]: {"version": int(iso_art.get("version", 1)), "sha256": iso_art["sha256"], "rel_path": iso_art.get("rel_path", "")}},
+            artifact_hashes=[iso_art["sha256"]],
+            issue_scope=[],
+            human_contribution_level="H4",
         )
+        with patch("resovo.human_auth._require_external_trust_store", return_value=trust_path):
+            store.record_human_signoff(
+                "iso_proj",
+                actor_name="Roy.Tong",
+                summary="Signed active manuscript",
+                manuscript_ids=[iso_art["id"]],
+                claim_ids=[],
+                confirmation_channel="cli_confirmed",
+                approval_receipt=receipt,
+            )
         g7 = evaluate_gate(store, "iso_proj", scope="submission_ready")
         case7_pass = (
             g7["release_state"] == "SUBMISSION_READY"
