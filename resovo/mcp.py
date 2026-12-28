@@ -25,6 +25,7 @@ from . import __version__
 from .checkpoints import create_checkpoint, list_checkpoints
 from .cli import _inbox_payload, _status_payload
 from .discovery import build_novelty_dossier, record_mvr_result, register_opportunity
+from .decision_impact import ingest_period_change
 from .economics import build_economics_report
 from .episodes import enforce_episode_guard, finish_episode, record_episode_action, resume_episode, start_episode
 from .exporter import export_integrity_bundle, export_scientific_fact_pack
@@ -56,7 +57,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "resovo_sync_diff",
-        "description": "Passively sync tracked workspace files on disk (triggering typed dependency invalidation & discovering new assets) or diff two versions with checkpoint deltas.",
+        "description": "Sync workspace files, diff two versions, or apply a versioned Adovo/Verovo period document to registered dependencies.",
         "inputSchema": {
             "type": "object",
             "required": ["project_id"],
@@ -66,6 +67,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "file_b": {"type": "string"},
                 "from_checkpoint": {"type": "string"},
                 "to_checkpoint": {"type": "string"},
+                "document": {"type": "object"},
                 "register_discovered": {"type": "boolean", "default": False},
                 "episode_id": {"type": "string"},
             },
@@ -259,6 +261,14 @@ def dispatch_tool(store: ResearchStore, name: str, args: Dict[str, Any]) -> Dict
 
     if name == "resovo_sync_diff":
         pid = args["project_id"]
+        if isinstance(args.get("document"), dict):
+            return ingest_period_change(
+                store,
+                pid,
+                args["document"],
+                episode_id=args.get("episode_id"),
+                required_permission="create_artifacts",
+            )
         # RES-171: the guard itself decides whether a missing episode_id is
         # allowed; agent mode requires an Episode contract for every controlled call.
         enforce_episode_guard(

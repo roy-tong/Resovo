@@ -198,6 +198,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("--from-checkpoint", default=None)
     p_diff.add_argument("--to-checkpoint", default=None)
 
+    p_impact = sub.add_parser("impact", help="Apply a versioned Adovo or Verovo period change to registered research dependencies.")
+    p_impact.add_argument("--project", required=True)
+    p_impact.add_argument("--input", required=True, help="adovo.attribution-ledger/1 or verovo.period-recalculation/1 JSON")
+    p_impact.add_argument("--output", default="", help="Optional resovo.decision-impact/1 output path")
+    p_impact.add_argument("--episode", default="")
+
     p_dp = sub.add_parser("deliver-pack", help="Export research pack with explicit schema version (1|2|both).")
     p_dp.add_argument("--pack-id", required=True)
     p_dp.add_argument("--title", required=True)
@@ -357,5 +363,28 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Path to a blind-scored Six-Arm JSON file to evaluate with paired 95%% CIs (RES-215).",
     )
+
+    # audit (zero-login deterministic readiness hook + outreach draft)
+    p_aud = sub.add_parser("audit", help="Run zero-login deterministic evidence readiness audit (preset, project, or draft file).")
+    p_aud.add_argument("--preset", default=None, help="Built-in preset ID (e.g. market-synthetic-trap, paper-stale-receipt).")
+    p_aud.add_argument("--project", default=None, help="Audit a registered Resovo project.")
+    p_aud.add_argument("--file", default=None, help="Audit a local Markdown/JSON/text draft file.")
+    p_aud.add_argument("--outreach-template", default=None, help="Also render an audit-bound outreach/review memo draft.")
+
+    # study-plan (Hamilton exact-integer pacing sandbox)
+    p_sp = sub.add_parser("study-plan", help="Compute exact-integer Hamilton 1-30 day study quota schedule with anti-fragmentation fold-back.")
+    p_sp.add_argument("--total-quota", type=int, required=True, help="Total integer quota (runs, samples, or tool calls).")
+    p_sp.add_argument("--days", type=int, default=14, help="Study horizon in days (1-30).")
+    p_sp.add_argument("--shape", choices=("flat", "ramp", "bell"), default="ramp")
+    p_sp.add_argument("--unit-kind", choices=("verification_runs", "primary_samples", "episode_tool_calls"), default="verification_runs")
+    p_sp.add_argument("--min-track-quota", type=int, default=15)
+    p_sp.add_argument("--secondary-track", default=None)
+    p_sp.add_argument("--secondary-share", type=float, default=0.0)
+    p_sp.add_argument("--readiness-score", type=int, default=None)
+
+    # serve (strict-CSP minimalist local workbench)
+    p_srv = sub.add_parser("serve", help="Start the local-first strict-CSP Resovo web workbench (/audit & /studies/new).")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8797)
 
     return parser

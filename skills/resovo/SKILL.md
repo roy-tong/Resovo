@@ -15,6 +15,12 @@ Resovo is OVO Lab's unified empirical research & knowledge mainline (**3+1 Archi
 
 **Never turn Resovo into a clerical form-filling chore for the user.** The user speaks in research goals; *you* run the CLI/MCP primitives behind the scenes and interrupt the user only for genuine scientific judgments, constitution amendments, or final accountability signoffs.
 
+## Unified 9-Group CLI Quick Reference (`ovo resovo` / `resovo`)
+
+- **Checkup & Pacing Sandbox**: `resovo audit [--preset ID | --project ID | --file PATH]` · `resovo plan --total-quota 120 --days 14 --shape ramp` · `resovo serve` (`:8797`)
+- **Three Modes**: `resovo market <collect|watch|chain|validate|portfolio|handoff>` · `resovo science <discover|progress|memory|provenance|handoff|fact-pack>` · `resovo publish <signal|polish|article|deck>`
+- **Evidence Kernel & Release Gate**: `resovo ledger <record|sync|diff|checkpoint|receipt|refs>` · `resovo gate <check|inbox|signoff|approve|episode>` (`--help-all` lists all flat commands)
+
 ## Natural-Language Research Intents
 
 Route the user's request to the matching protocol in `references/`:
@@ -37,6 +43,7 @@ For independent human verification and authorship accountability (invoked inside
    - Always run `resovo memory handoff --project <id>` (which executes `resovo sync` and invalidation **before** projecting memory).
    - Respect the 3-state receipt reuse rule: skip re-running ONLY `REUSABLE` receipts (`already_verified_do_not_repeat`), verify `RECHECK_REQUIRED` receipts, and immediately replay `INVALIDATED` receipts.
    - Use `resovo memory query --query <topic>` for precision item-level retrieval instead of dumping whole-project histories.
+   - For an Adovo/Verovo period revision, call `resovo_sync_diff(document=...)` (or `resovo impact`) with the JSON document and active `episode_id`; expire only registered dependencies and pass the resulting `resovo.decision-impact/1` back to Adovo for recommendation withdrawal.
 2. **Treat Failures as Boundary-Aware Negative Knowledge**:
    - Inspect `failure_reason_type`, `holding_conditions`, and `reopen_conditions` before discarding a past route.
    - Never let a runtime, missing-data, or venue-scope mismatch permanently block a scientifically valid hypothesis once conditions change.

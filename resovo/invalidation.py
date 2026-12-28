@@ -7,6 +7,7 @@ Implements V3.0 §6.2 and §12.2:
   marking them refuted.
 - ``aligned_with`` and ``contributed_by`` flag alignment/provenance review.
 - ``related_to`` NEVER auto-propagates invalidation.
+- Strongly dependent artifacts are marked ``STALE_UPSTREAM`` with an update requirement.
 - Distinguishes ``registered_deterministic``, ``inferred_semantic``, and
   ``unknown_scope`` edges so missing links are surfaced rather than hidden.
 """
@@ -31,6 +32,7 @@ def propagate_invalidation(
     links = store.list_primitives(project_id, "link")
     claims = store.get_latest_map(project_id, "claim")
     evidence = store.get_latest_map(project_id, "evidence")
+    artifacts = store.get_latest_map(project_id, "artifact")
     issues = store.get_latest_map(project_id, "issue")
 
     # Build adjacency: target_id -> list[link] (source depends_on target => target change affects source)
@@ -40,6 +42,7 @@ def propagate_invalidation(
 
     expired_claims: List[str] = []
     expired_evidence: List[str] = []
+    stale_artifacts: List[str] = []
     reopened_issues: List[str] = []
     review_flags: List[Dict[str, Any]] = []
     ignored_related: List[str] = []
@@ -91,6 +94,17 @@ def propagate_invalidation(
                     evidence[src] = updated
                     expired_evidence.append(src)
                     mutated = True
+                elif src in artifacts and not (artifacts[src].get("metadata") or {}).get("update_required"):
+                    updated = dict(artifacts[src])
+                    metadata = dict(updated.get("metadata") or {})
+                    metadata.update({"update_required": True, "review_status": "STALE_UPSTREAM", "stale_reason": reason})
+                    updated["metadata"] = metadata
+                    updated["version"] = int(updated.get("version", 1)) + 1
+                    updated["recorded_at"] = utc_now_iso()
+                    store.put_primitive("artifact", updated)
+                    artifacts[src] = updated
+                    stale_artifacts.append(src)
+                    mutated = True
 
                 if mutated and src not in visited:
                     visited.add(src)
@@ -133,7 +147,7 @@ def propagate_invalidation(
                 )
 
     # Re-open RESOLVED issues whose affected_ids or closure_receipt_ids were invalidated
-    impacted_set = set(changed_ids) | set(expired_claims) | set(expired_evidence)
+    impacted_set = set(changed_ids) | set(expired_claims) | set(expired_evidence) | set(stale_artifacts)
     for iid, iss in issues.items():
         if iss.get("status") != "RESOLVED":
             continue
@@ -164,6 +178,7 @@ def propagate_invalidation(
         "reason": reason,
         "expired_claims": expired_claims,
         "expired_evidence": expired_evidence,
+        "stale_artifacts": stale_artifacts,
         "reopened_issues": reopened_issues,
         "review_flags": review_flags,
         "inferred_candidates": inferred_candidates,

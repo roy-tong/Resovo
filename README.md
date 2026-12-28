@@ -45,6 +45,9 @@ resovo receipt run --project study-1 -- python3 verify.py
 # Passively detect edits on disk & propagate typed invalidation downstream
 resovo sync --project study-1
 
+# Replay a versioned Adovo/Verovo period and expire only registered dependencies
+resovo impact --project study-1 --input period-recalculation.json --output decision-impact.json
+
 # Evaluate L1–L4 graded release gate
 resovo gate --project study-1 --scope submission_ready
 

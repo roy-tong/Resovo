@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Resovo /studies/new · 单屏研究配额与样本排期沙盘</title>
+  <link rel="stylesheet" href="/static/resovo-ui.css">
+  <script defer src="/static/sandbox.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <strong>Resovo · 单屏研究排期沙盘 (/studies/new)</strong>
+      <span>Hamilton 最大余数法精确整数配额 + 次子课题低于最小样本门槛自动并回 + 诚实边界</span>
+    </div>
+    <nav class="nav-links" aria-label="Resovo 工作台导航">
+      <a class="nav-link" href="/audit">证据体检 (/audit)</a>
+      <a class="nav-link active" href="/studies/new" aria-current="page">研究排期沙盘 (/studies/new)</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div class="kicker">SINGLE-SCREEN STUDY PACING SANDBOX · EXACT INTEGER HAMILTON · STRICT CSP</div>
+      <h1>一屏锁清样本/复算配额、研究周期与防碎片化门槛。</h1>
+      <p>将研究配额（复算次数、一手样本量或 Episode 工具调用额度）通过纯整数 Hamilton 最大余数法精确分摊到 1–30 天（零浮点漂移）。当次子课题分得的配额低于最小统计/证据门槛时，自动并回主课题，拒绝把研究算力拆成无统计功效的碎片。</p>
+    </div>
+
+    <div id="readinessWarnBox" class="alert alert-bad hidden">
+      <div id="readinessWarnText"></div>
+      <a class="btn btn-dark" href="/audit">返回 /audit 先修复标红证据项 →</a>
+    </div>
+
+    <div class="two-col">
+      <section class="card" aria-labelledby="ctrlHead">
+        <h2 id="ctrlHead">研究配额参数（实时重算）</h2>
+        <p class="card-lead">实时调用确定性服务端引擎 <code>/api/studies/simulate</code>。</p>
+
+        <div class="field">
+          <div class="field-head"><label for="unitKind">配额计量单位</label></div>
+          <select id="unitKind" class="full-w">
+            <option value="verification_runs">复算执行次数 (verification_runs)</option>
+            <option value="primary_samples">一手实证样本量 (primary_samples)</option>
+            <option value="episode_tool_calls">Episode 工具调用上限 (episode_tool_calls)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="quotaRange">总配额（精确整数）</label><output id="quotaOut">120</output></div>
+          <input id="quotaRange" type="range" min="10" max="1000" step="5" value="120">
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="daysRange">研究周期（1–30 天）</label><output id="daysOut">14 天</output></div>
+          <input id="daysRange" type="range" min="1" max="30" step="1" value="14">
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label>节奏曲线</label><output id="curveOut">ramp</output></div>
+          <div class="seg-group" role="group" aria-label="研究节奏曲线">
+            <button type="button" class="seg-btn" data-curve="flat">Flat 稳态</button>
+            <button type="button" class="seg-btn active" data-curve="ramp">Ramp 爬坡</button>
+            <button type="button" class="seg-btn" data-curve="bell">Bell 截稿峰</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="minFloorRange">单课题最小有效样本/复算门槛</label><output id="minFloorOut">25</output></div>
+          <input id="minFloorRange" type="range" min="5" max="150" step="5" value="25">
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="secShareRange">次课题配额占比（低于门槛自动并回主课题）</label><output id="secShareOut">15%</output></div>
+          <div class="form-row">
+            <select id="secTrack" aria-label="次研究课题">
+              <option value="counter_evidence_sweep">反证与文献压力测试</option>
+              <option value="secondary_ablation">次要消融实验</option>
+              <option value="deck_synthesis">简报与 Deck 编译复核</option>
+            </select>
+            <input id="secShareRange" type="range" min="0" max="50" step="5" value="15">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="scoreInput">关联证据体检分（&lt; 75 触发警告）</label><output id="scoreOut">自动读取</output></div>
+          <input id="scoreInput" type="number" min="0" max="100" placeholder="留空自动读取最新 /audit 得分">
+        </div>
+      </section>
+
+      <div>
+        <div id="kpiRow" class="kpi-grid"></div>
+        <div id="rolloverAlert" class="alert alert-warn hidden"></div>
+
+        <section class="card" aria-labelledby="chartHead">
+          <h2 id="chartHead">确定性每日配额分布图（仅绘确定配额，不画发现预测线）</h2>
+          <div class="chart-box">
+            <svg id="quotaChart" class="chart-svg" viewBox="0 0 680 210" role="img" aria-label="每日确定性整数配额柱状图"></svg>
+            <div class="chart-caption">
+              <span id="chartMeta">Hamilton 最大余数法 · 零浮点漂移</span>
+              <span id="chartSumBadge" class="pill pill-ok">SUM EXACT</span>
+            </div>
+          </div>
+
+          <div class="honest-box">
+            <h3>规划预期可闭环主张区间（故意粗取整并标 ≈ · 绝非录用或发现承诺）</h3>
+            <div id="approxVal" class="approx-val">≈ —</div>
+            <div id="honestNote" class="muted"></div>
+          </div>
+
+          <details>
+            <summary class="btn btn-pill">展开逐日精确整数配额表</summary>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Day</th><th>日期</th><th>当日确定配额</th><th>累计配额</th><th>课题拆分</th></tr></thead>
+                <tbody id="scheduleTbody"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
