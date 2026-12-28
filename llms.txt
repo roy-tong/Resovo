@@ -2,7 +2,7 @@
 
 > Empirical market truth, deterministic scientific continuity, and sourced deliverables on one research ledger.
 
-- Product: Resovo (`v1.3.6` kernel, advancing to `v2.0` unified native Rust `ovo resovo` runtime; consolidates Askovo market/user research & Folovo signal briefs/HTML decks)
+- Product: Resovo (`v1.4.0` kernel, advancing to `v2.0` unified native Rust `ovo resovo` runtime; consolidates Askovo market/user research & Folovo signal briefs/HTML decks)
 - Family: OVO Lab (AI-Native Professional Services)
 - Modes:
   1. **Market & User Research Mode** (consolidated from Askovo): 24 primary community/review connectors, seven-node commercial reasoning chain (`scene → user → pain → need → feature → product → business`), canonical `product-reasoning.json` pain graph for Adovo, demand-validation experiment contracts, dynamic market watches, and IPD portfolio decisions.

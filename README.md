@@ -9,7 +9,7 @@
 
 <p><a href="README.zh-CN.md">简体中文</a> · <a href="https://roy-tong.github.io/ovo/resovo/en.html">Product Page</a> · <a href="https://roy-tong.github.io/en/academic/">OVO Lab Research Portal</a></p>
 
-> **OVO Lab Product Consolidation (2026-12):** Resovo (`v1.3.6` kernel, advancing to `v2.0` unified Rust runtime) is now OVO Lab's single unified research and knowledge engine — consolidating **[Askovo](https://github.com/roy-tong/Askovo)** (24-source primary market/user research, seven-node buyer-pain reasoning chain, demand validation & IPD portfolio decisions) and **[Folovo](https://github.com/roy-tong/Folovo)** research/publishing workflows (multi-source industry signal sweeps, sourced essays & static HTML decks) onto one deterministic research ledger.
+> **OVO Lab Product Consolidation (2026-12):** Resovo (`v1.4.0` kernel, advancing to `v2.0` unified Rust runtime) is now OVO Lab's single unified research and knowledge engine — consolidating **[Askovo](https://github.com/roy-tong/Askovo)** (24-source primary market/user research, seven-node buyer-pain reasoning chain, demand validation & IPD portfolio decisions) and **[Folovo](https://github.com/roy-tong/Folovo)** research/publishing workflows (multi-source industry signal sweeps, sourced essays & static HTML decks) onto one deterministic research ledger.
 
 ---
 

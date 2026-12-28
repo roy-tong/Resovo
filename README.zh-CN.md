@@ -9,7 +9,7 @@
 
 <p><a href="README.md">English</a> · <a href="https://roy-tong.github.io/ovo/resovo/">Resovo 产品页</a> · <a href="https://roy-tong.github.io/academic/">OVO Lab 学术研究门户</a></p>
 
-> **OVO Lab 产品线整合说明（2026-12）：** Resovo（现行内核 `v1.3.6`，正推进 `v2.0` 原生单二进制统一架构）现已成为 OVO Lab 唯一的实证研究与知识工作台——整体并入原 **[Askovo](https://github.com/roy-tong/Askovo)**（24 源一手评论采集、七节点商业痛点主链、需求验证实验与 IPD 产品组合分析）及原 **[Folovo](https://github.com/roy-tong/Folovo)** 研究交付线（多源行业信号追踪、证据简报、长文润色与静态 HTML Deck 编译）。
+> **OVO Lab 产品线整合说明（2026-12）：** Resovo（现行内核 `v1.4.0`，正推进 `v2.0` 原生单二进制统一架构）现已成为 OVO Lab 唯一的实证研究与知识工作台——整体并入原 **[Askovo](https://github.com/roy-tong/Askovo)**（24 源一手评论采集、七节点商业痛点主链、需求验证实验与 IPD 产品组合分析）及原 **[Folovo](https://github.com/roy-tong/Folovo)** 研究交付线（多源行业信号追踪、证据简报、长文润色与静态 HTML Deck 编译）。
 
 ---
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0 — 2026-12-28
+
+### Added / Changed
+
+- **Unified 9-Group CLI Grammar (`resovo.cli_grammar`)**: Consolidates Market Research (`market`), Scientific Continuity (`science`), Signal/Article/Deck Publishing (`publish`), Evidence Ledger (`ledger`), and Release Gate (`gate`) under concise top-level domain groups (`--help-all` for full flat command list) with 100% backward compatibility.
+- **Zero-Login Evidence Readiness Audit & Hamilton Study Quota Sandbox (`resovo audit`, `resovo plan`, `resovo serve`)**: Adds strict-CSP local workbench (`:8797` with `/audit` and `/studies/new`), 5 built-in presets, exact-integer Hamilton 1–30 day pacing with power-floor fold-back, and honest boundary banners.
+- **Period Decision Impact & Unversioned Evidence Quarantine (`resovo impact`)**: Quarantines unversioned period evidence and emits `resovo.decision-impact/1` for downstream Adovo recommendation withdrawal; exercises signed authority in built-in bench.
+
+### Verification
+
+- Full offline unit suite, signed-authority bench, and MCP tool schema checks pass; `pyproject.toml`, `resovo.__version__`, and `resovo --version` all report `1.4.0`.
+
 ## 1.3.6 — 2026-12-25
 
 ### Fixed
